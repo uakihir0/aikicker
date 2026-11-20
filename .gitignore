@@ -1,0 +1,4 @@
+node_modules/
+.aikicker/
+.env
+*.log

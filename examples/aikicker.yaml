@@ -1,4 +1,5 @@
-# aikicker configuration
+# aikicker configuration — full reference of the available options.
+# The live configuration is ../aikicker.yaml.
 version: 1
 
 devin:
@@ -28,7 +29,7 @@ defaults:
 
 targets:
   - name: dark-mode
-    repo: acme/web-app
+    repo: acme/web-app        # shorthand for repos: [acme/web-app]
     goal:
       description: |
         Add a dark mode toggle to the settings page. The selected theme must
@@ -58,3 +59,28 @@ targets:
       sessionId: devin-0123456789abcdef
     policy:
       maxKicks: 3
+
+  # One Devin session working across several repositories.
+  - name: checkout-v2
+    repos: [acme/api, acme/web]
+    goal:
+      description: Ship the new checkout flow in both the API and the web app.
+      checks:
+        # No repo: the newest PR in each repo where the session opened one.
+        - type: pr
+          state: merged
+        # With repo: that repo must have a merged PR.
+        - type: pr
+          repo: acme/api
+        - type: ci
+          repo: acme/web
+          required: ["e2e"]
+        # file checks must name a repo when the target has several.
+        - type: file
+          repo: acme/api
+          path: openapi.yaml
+          contains: /v2/checkout
+    devin:
+      tags: ["aikicker:checkout-v2"]
+    policy:
+      onSessionEnded: create

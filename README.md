@@ -5,7 +5,7 @@
 - リポジトリとゴールを YAML に宣言的に書く
 - 定期実行（GitHub Actions の cron を想定）ごとに、ゴールの達成状況と Devin セッションの状態を確認する
 - 未達のまま止まっていれば Devin にメッセージを送って再開させる（kick）
-- Devin が質問して待っている場合は、Claude が「人間が答える必要があるか」を判定する。不要なら Claude が返答して進めさせ、必要なら Discord にエスカレーションする
+- Devin が質問して待っている場合は、LLM（[OpenCode Go](https://opencode.ai/docs/go/)）が「人間が答える必要があるか」を判定する。不要なら LLM が返答して進めさせ、必要なら Discord にエスカレーションする
 - Discord のスレッドに人間が書いた返信は、次の実行で Devin に転送される
 
 ## 仕組み
@@ -27,7 +27,7 @@ cron (GitHub Actions) ──▶ aikicker run
 | `running` / `working`（活動あり） | 待機 |
 | `running` / `working`（`stallMinutes` 以上活動なし） | kick |
 | `running` / `finished`（完了と言っているがゴール未達） | 未達のチェック内容を添えて kick |
-| `running` / `waiting_for_user` | Claude が判定 → 人間不要なら Claude の返答で kick / 必要ならエスカレーション |
+| `running` / `waiting_for_user` | LLM が判定 → 人間不要なら LLM の返答で kick / 必要ならエスカレーション |
 | `running` / `waiting_for_approval` | エスカレーション（safe mode の承認は人間が行う） |
 | `suspended` / `inactivity` | kick（メッセージ送信でセッションは自動再開する） |
 | `suspended` / `user_request` | 待機（人がわざと止めたものには触らない） |
@@ -97,7 +97,7 @@ targets:
         - type: pr          # Devin が作った PR がマージ済み
           state: merged
         - type: ci          # その PR の CI が全部 green
-        - type: llm         # 上のチェックが全部通ったら Claude が PR の差分を見て判定
+        - type: llm         # 上のチェックが全部通ったら LLM が PR の差分を見て判定
           criterion: テーマの選択が永続化され、読み込み時に復元される
     devin:
       tags: ["aikicker:dark-mode"]   # このタグが付いた最新セッションを監視
@@ -111,7 +111,7 @@ targets:
 | `ci` | PR の head コミットの Check Runs とコミットステータス | `required: [名前...]`（省略時は報告された全チェック）、`repo`、`number` |
 | `file` | リポジトリ内のファイル | `repo`、`path`、`ref`、`contains`、`matches`（正規表現）、`exists: false` |
 | `command` | シェルコマンドの終了コード 0 | `run`、`cwd`、`timeoutSeconds` |
-| `llm` | 自然言語の受け入れ条件を Claude が判定 | `criterion`（省略時は `goal.description`） |
+| `llm` | 自然言語の受け入れ条件を LLM が判定 | `criterion`（省略時は `goal.description`） |
 
 - `llm` 以外のチェックを先に評価し、全部通ったときだけ `llm` を評価します（トークン節約）
 - `checks` を省略すると、`goal.description` 全体を `llm` チェックとして判定します
@@ -154,6 +154,23 @@ Devin のセッションは複数のリポジトリで PR を作ることがあ�
 - 書かない場合は `devin.tags`（既定は `aikicker:<name>`）が全部付いた、アーカイブされていない最新のセッションを使います。Devin 側でセッションにタグを付けておいてください
 - `policy.onSessionEnded: create` にすると、セッションがない・終了した場合に新しいセッションを作ります（同じタグ付き、`maxSessions` 回まで）。プロンプトは `devin.prompt`、省略時はゴールとチェックから自動生成します
 
+### LLM（OpenCode Go）
+
+`llm` チェックと `waiting_for_user` の判定には OpenCode Go を使います。OpenAI 互換の Chat Completions エンドポイント（`https://opencode.ai/inference/go/openai/v1`）を呼びます。
+
+```yaml
+llm:
+  provider: opencode-go
+  model: glm-5.3        # 既定値。使えるモデルは https://opencode.ai/inference/go/v1/models
+  # effort: high        # reasoning_effort として送る。使える値はモデルによって違う
+  # jsonSchema: false   # structured output に対応していないモデルを使う場合
+```
+
+- 返答は JSON Schema で形を指定し（`response_format: json_schema`）、受け取った後もスキーマで検証します。形が合わなければ 1 回だけ指摘して聞き直します
+- OpenCode Go の要件に合わせて、User-Agent は `aikicker/0.1.0`、`x-opencode-session` には「ターゲット・セッション・用途」ごとに固定の ID を送ります
+- モデル一覧の `capabilities.structured_output` が `true` でないモデル（例: `minimax-m3`、`hy4`）を使う場合は `jsonSchema: false` にしてください。その場合もプロンプトでスキーマを指示し、返答を検証します
+- 使った分は OpenCode Go の利用枠（5 時間・週・月）から引かれます。`llm` チェックは他のチェックが全部通ったときだけ、`waiting_for_user` の判定は Devin が待っているときだけ呼ぶので、通常の監視ではほとんど消費しません
+
 ### ポリシー
 
 `defaults.policy` に全体の既定値、各ターゲットの `policy` に上書きを書きます。
@@ -173,7 +190,7 @@ Devin のセッションは複数のリポジトリで PR を作ることがあ�
 | `DEVIN_API_KEY` | Devin の service user のキー（`cog_...`）。セッションの参照・メッセージ送信・作成に使う |
 | `DEVIN_ORG_ID` | Devin の組織 ID（設定ファイルに書く場合は不要） |
 | `GITHUB_TOKEN` | 対象リポジトリの PR / Checks / Contents の読み取り |
-| `ANTHROPIC_API_KEY` | `llm` チェックと `waiting_for_user` の判定（既定モデル `claude-opus-5-5`） |
+| `OPENCODE_API_KEY` | OpenCode Go の API キー。`llm` チェックと `waiting_for_user` の判定に使う（LLM を呼ぶときだけ必要） |
 | `DISCORD_BOT_TOKEN` | `notify.discord` を設定した場合 |
 
 ## 実行
@@ -196,7 +213,7 @@ Node.js 24 以上が必要です（TypeScript をビルドせずに Node の型�
 このリポジトリ自体に設定（[aikicker.yaml](aikicker.yaml)）とワークフロー（[.github/workflows/aikicker.yml](.github/workflows/aikicker.yml)）を置いて運用します。
 
 1. リポジトリの Settings → Secrets and variables → Actions に登録する
-   - Secrets: `DEVIN_API_KEY`、`ANTHROPIC_API_KEY`、`DISCORD_BOT_TOKEN`（Discord を使う場合）、`AIKICKER_GITHUB_TOKEN`（他のリポジトリを監視する場合）
+   - Secrets: `DEVIN_API_KEY`、`OPENCODE_API_KEY`、`DISCORD_BOT_TOKEN`（Discord を使う場合）、`AIKICKER_GITHUB_TOKEN`（他のリポジトリを監視する場合）
    - Variables: `DEVIN_ORG_ID`、`AIKICKER_ENABLED=true`
 2. `aikicker.yaml` にターゲットを書いて push する
 

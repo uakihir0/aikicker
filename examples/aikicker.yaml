@@ -6,9 +6,13 @@ devin:
   # Devin organization ID (org-...). Can also be given as $DEVIN_ORG_ID.
   orgId: org-xxxxxxxxxxxxxxxx
 
+# LLM for llm checks and waiting-for-user triage, via OpenCode Go.
+# Model IDs: https://opencode.ai/inference/go/v1/models
 llm:
-  model: claude-opus-5-5
-  effort: medium
+  provider: opencode-go
+  model: glm-5.3
+  # effort: high        # sent as reasoning_effort; allowed values depend on the model
+  # jsonSchema: false   # for models without structured output support
 
 notify:
   discord:

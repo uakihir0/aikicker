@@ -5,9 +5,13 @@ version: 1
 # The Devin organization ID comes from $DEVIN_ORG_ID (.env locally,
 # the DEVIN_ORG_ID repository variable on GitHub Actions).
 
+# LLM for llm checks and waiting-for-user triage, via OpenCode Go.
+# Model IDs: https://opencode.ai/inference/go/v1/models
 llm:
-  model: claude-opus-5-5
-  effort: medium
+  provider: opencode-go
+  model: glm-5.3
+  # effort: high        # sent as reasoning_effort; allowed values depend on the model
+  # jsonSchema: false   # for models without structured output support
 
 # Uncomment once the Discord bot is set up (DISCORD_BOT_TOKEN is required then).
 # notify:

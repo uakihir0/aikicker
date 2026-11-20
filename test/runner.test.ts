@@ -1,0 +1,212 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { runOnce, type RunnerDeps } from "../src/engine/runner.ts";
+import { emptyState } from "../src/state.ts";
+import { FakeDevin, FakeGitHub, FakeLlm, FakeNotifier, makeConfig, NOW, okRunner, pull, sec, session } from "./helpers.ts";
+
+const MIN = 60_000;
+
+function setup(opts: { policy?: Record<string, unknown>; devin?: Record<string, unknown> } = {}) {
+  const config = makeConfig([
+    {
+      name: "t1",
+      repo: "acme/app",
+      goal: { description: "Ship it", checks: [{ type: "pr", state: "merged" }] },
+      policy: opts.policy ?? {},
+      devin: opts.devin ?? {},
+    },
+  ]);
+  const devin = new FakeDevin(session({ pull_requests: [{ pr_url: "https://github.com/acme/app/pull/1" }] }));
+  const github = new FakeGitHub();
+  github.pulls.set(1, pull(1));
+  const llm = new FakeLlm();
+  const notifier = new FakeNotifier();
+  let now = NOW;
+  const logs: string[] = [];
+  const deps: RunnerDeps = { devin, github, llm, notifier, runCommand: okRunner, log: (m) => logs.push(m), now: () => now };
+  const state = emptyState();
+  return {
+    config, devin, github, llm, notifier, state, logs,
+    advance: (ms: number) => {
+      now += ms;
+    },
+    tick: (dryRun = false) => runOnce(config, state, deps, { dryRun }),
+    get now() {
+      return now;
+    },
+  };
+}
+
+test("finished-but-unmet session is kicked, then cooldown, then kicked again", async () => {
+  const s = setup();
+  s.devin.current!.status_detail = "finished";
+
+  let [o] = await s.tick();
+  assert.equal(o!.action, "kick");
+  assert.equal(s.devin.sent.length, 1);
+  assert.match(s.devin.sent[0]!.message, /^\[aikicker\] The goal of this task is not met yet/);
+  assert.match(s.devin.sent[0]!.message, /\[FAIL\] pr: merged/);
+  assert.equal(s.state.targets.t1!.kicks, 1);
+
+  s.advance(10 * MIN);
+  [o] = await s.tick();
+  assert.equal(o!.action, "wait");
+
+  s.advance(30 * MIN);
+  [o] = await s.tick();
+  assert.equal(o!.action, "kick");
+  assert.equal(s.state.targets.t1!.kicks, 2);
+});
+
+test("goal met is announced once and the target is then skipped", async () => {
+  const s = setup();
+  s.github.pulls.set(1, pull(1, { merged: true, state: "closed" }));
+  let [o] = await s.tick();
+  assert.equal(o!.action, "done");
+  assert.equal(s.notifier.announcements.length, 1);
+  [o] = await s.tick();
+  assert.equal(o!.action, "skip");
+  assert.equal(s.notifier.announcements.length, 1);
+});
+
+test("changing the goal re-arms a done target", async () => {
+  const s = setup();
+  s.github.pulls.set(1, pull(1, { merged: true, state: "closed" }));
+  await s.tick();
+  s.config.targets[0]!.goal.description = "Ship it, v2";
+  const [o] = await s.tick();
+  assert.equal(o!.action, "done");
+  assert.equal(s.notifier.announcements.length, 2);
+});
+
+test("waiting_for_user: triage decides no human is needed and kicks with its message", async () => {
+  const s = setup();
+  s.devin.current!.status_detail = "waiting_for_user";
+  s.devin.messages = [{ event_id: "e1", source: "devin", message: "Shall I proceed with opening the PR?", created_at: sec(NOW) }];
+  const [o] = await s.tick();
+  assert.equal(o!.action, "kick");
+  assert.equal(s.llm.triageCalls.length, 1);
+  assert.match(s.llm.triageCalls[0]!.transcript[0]!.message, /Shall I proceed/);
+  assert.match(s.devin.sent[0]!.message, /^\[aikicker\] Go ahead\./);
+});
+
+test("waiting_for_user that needs a human escalates, and a Discord reply is forwarded", async () => {
+  const s = setup();
+  s.devin.current!.status_detail = "waiting_for_user";
+  s.llm.triage = { needs_human: true, reason: "needs API key", question_for_human: "Which Stripe account?", message_to_agent: "" };
+
+  let [o] = await s.tick();
+  assert.equal(o!.action, "escalate");
+  assert.equal(s.notifier.opened.length, 1);
+  assert.equal(s.notifier.opened[0]!.question, "Which Stripe account?");
+  assert.equal(s.state.targets.t1!.escalation?.discordThreadId, "thread-1");
+  assert.equal(s.devin.sent.length, 0);
+
+  // No reply yet: keep waiting, do not re-escalate or kick.
+  s.advance(60 * MIN);
+  [o] = await s.tick();
+  assert.equal(o!.action, "wait");
+  assert.equal(s.notifier.opened.length, 1);
+
+  // Human replies in the thread.
+  s.notifier.replies = [{ id: "1000", authorId: "u1", authorName: "alice", content: "Use the test account acct_123" }];
+  s.advance(15 * MIN);
+  [o] = await s.tick();
+  assert.equal(o!.action, "forward");
+  assert.equal(s.devin.sent.length, 1);
+  assert.match(s.devin.sent[0]!.message, /alice: Use the test account acct_123/);
+  assert.equal(s.state.targets.t1!.escalation, undefined);
+  assert.equal(s.state.targets.t1!.kicks, 0);
+  assert.ok(s.notifier.posts.some((p) => p.threadId === "thread-1" && /Forwarded to Devin/.test(p.text)));
+});
+
+test("escalation closes when the session state changes (human answered in Devin)", async () => {
+  const s = setup();
+  s.devin.current!.status_detail = "waiting_for_approval";
+  let [o] = await s.tick();
+  assert.equal(o!.action, "escalate");
+
+  s.devin.current!.status_detail = "working";
+  s.devin.current!.updated_at = sec(NOW);
+  [o] = await s.tick();
+  assert.equal(o!.action, "wait");
+  assert.equal(s.state.targets.t1!.escalation, undefined);
+  assert.ok(s.notifier.posts.some((p) => /resumes monitoring/.test(p.text)));
+});
+
+test("!pause, !resume and !done commands", async () => {
+  const s = setup();
+  s.devin.current!.status_detail = "waiting_for_approval";
+  await s.tick();
+
+  s.notifier.replies = [{ id: "10", authorId: "u1", authorName: "alice", content: "!pause" }];
+  let [o] = await s.tick();
+  assert.equal(o!.action, "skip");
+  assert.equal(s.state.targets.t1!.paused, true);
+
+  s.notifier.replies.push({ id: "11", authorId: "u1", authorName: "alice", content: "!resume" });
+  [o] = await s.tick();
+  assert.equal(s.state.targets.t1!.paused, false);
+  assert.equal(o!.action, "escalate"); // still waiting for approval -> escalates afresh
+  assert.equal(s.notifier.opened.length, 2);
+
+  s.notifier.replies = [{ id: "20", authorId: "u1", authorName: "alice", content: "!done" }];
+  [o] = await s.tick();
+  assert.equal(o!.action, "done");
+  [o] = await s.tick();
+  assert.equal(o!.action, "skip");
+});
+
+test("kick limit leads to an escalation", async () => {
+  const s = setup({ policy: { maxKicks: 1, kickCooldownMinutes: 0 } });
+  s.devin.current!.status_detail = "finished";
+  let [o] = await s.tick();
+  assert.equal(o!.action, "kick");
+  [o] = await s.tick();
+  assert.equal(o!.action, "escalate");
+  assert.match(o!.reason, /maxKicks=1/);
+});
+
+test("ended session with onSessionEnded=create starts a new tagged session", async () => {
+  const s = setup({ policy: { onSessionEnded: "create" } });
+  s.devin.current!.status = "exit";
+  s.devin.current!.status_detail = null;
+  const [o] = await s.tick();
+  assert.equal(o!.action, "create");
+  assert.equal(s.devin.created.length, 1);
+  assert.deepEqual(s.devin.created[0]!.tags, ["aikicker:t1"]);
+  assert.deepEqual(s.devin.created[0]!.repos, ["acme/app"]);
+  assert.match(s.devin.created[0]!.prompt, /Ship it/);
+  assert.equal(s.state.targets.t1!.sessionsCreated, 1);
+  assert.equal(s.state.targets.t1!.sessionId, "devin-new-1");
+});
+
+test("a new session resets the kick counter", async () => {
+  const s = setup({ policy: { kickCooldownMinutes: 0 } });
+  s.devin.current!.status_detail = "finished";
+  await s.tick();
+  assert.equal(s.state.targets.t1!.kicks, 1);
+  s.devin.current = session({ session_id: "devin-2", status_detail: "finished" });
+  await s.tick();
+  assert.equal(s.state.targets.t1!.sessionId, "devin-2");
+  assert.equal(s.state.targets.t1!.kicks, 1);
+});
+
+test("dry-run changes nothing", async () => {
+  const s = setup();
+  s.devin.current!.status_detail = "finished";
+  const [o] = await s.tick(true);
+  assert.equal(o!.action, "kick");
+  assert.equal(s.devin.sent.length, 0);
+  assert.equal(s.state.targets.t1!.kicks, 0);
+});
+
+test("errors in one target are reported, not thrown", async () => {
+  const s = setup();
+  s.devin.listMessages = async () => {
+    throw new Error("Devin API down");
+  };
+  const [o] = await s.tick();
+  assert.equal(o!.action, "error");
+  assert.match(o!.reason, /Devin API down/);
+});

@@ -1,0 +1,60 @@
+# aikicker configuration
+version: 1
+
+devin:
+  # Devin organization ID (org-...). Can also be given as $DEVIN_ORG_ID.
+  orgId: org-xxxxxxxxxxxxxxxx
+
+llm:
+  model: claude-opus-5-5
+  effort: medium
+
+notify:
+  discord:
+    # Channel where escalations are posted; a thread is opened per escalation.
+    channelId: "123456789012345678"
+    # Only these Discord users may instruct Devin through thread replies.
+    allowedUserIds: ["234567890123456789"]
+    # Optional: ping a role or user on escalation.
+    mention: "<@&345678901234567890>"
+
+defaults:
+  policy:
+    maxKicks: 5              # kicks per session before escalating
+    kickCooldownMinutes: 30  # minimum gap between kicks
+    stallMinutes: 60         # "working" with no activity this long = stalled
+    onSessionEnded: escalate # or "create" to start a fresh session
+    maxSessions: 3           # cap on sessions aikicker creates per target
+
+targets:
+  - name: dark-mode
+    repo: acme/web-app
+    goal:
+      description: |
+        Add a dark mode toggle to the settings page. The selected theme must
+        persist across reloads. Ship it as a merged PR with green CI.
+      checks:
+        - type: pr
+          state: merged
+        - type: ci
+        - type: file
+          path: src/theme/dark.ts
+          ref: main
+        - type: llm
+          criterion: The theme choice is persisted (e.g. localStorage) and restored on load.
+    devin:
+      # Without sessionId, the newest session tagged with these tags is watched.
+      # Defaults to ["aikicker:<name>"]; add that tag to the session in Devin.
+      tags: ["aikicker:dark-mode"]
+
+  - name: flaky-tests
+    repo: acme/api
+    goal:
+      description: Fix the flaky tests in tests/integration and get CI green on the PR.
+      checks:
+        - type: ci
+          required: ["test (ubuntu-latest)"]
+    devin:
+      sessionId: devin-0123456789abcdef
+    policy:
+      maxKicks: 3

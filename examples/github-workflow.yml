@@ -1,0 +1,77 @@
+# Example: run aikicker every 15 minutes from a repository that holds your
+# aikicker.yaml. Copy to .github/workflows/aikicker.yml in that repository.
+name: aikicker
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Evaluate only; do not message Devin or Discord"
+        type: boolean
+        default: false
+
+# Never run two ticks at once: they share the state file.
+concurrency:
+  group: aikicker
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: write # save/restore the state cache
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check out aikicker
+        uses: actions/checkout@v7
+        with:
+          repository: YOUR_ORG/aikicker # <- where this tool lives
+          ref: main
+          path: .aikicker-tool
+
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: .aikicker-tool/package.json
+          run_install: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: .aikicker-tool/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile --prod
+        working-directory: .aikicker-tool
+
+      # State (kick counts, open escalations, Discord cursors) is carried
+      # between runs through the Actions cache. Each run saves a new entry;
+      # restore picks the newest one by prefix.
+      - name: Restore state
+        uses: actions/cache/restore@v6
+        with:
+          path: .aikicker
+          key: aikicker-state-${{ github.run_id }}
+          restore-keys: aikicker-state-
+
+      - name: Run aikicker
+        run: node .aikicker-tool/src/cli.ts run -c aikicker.yaml -s .aikicker/state.json ${{ inputs.dry_run && '--dry-run' || '' }}
+        env:
+          DEVIN_API_KEY: ${{ secrets.DEVIN_API_KEY }}
+          DEVIN_ORG_ID: ${{ vars.DEVIN_ORG_ID }}
+          # The default GITHUB_TOKEN can only read this repository. To watch
+          # other repositories, use a fine-grained PAT or GitHub App token
+          # with read access to pull requests, checks, and contents.
+          GITHUB_TOKEN: ${{ secrets.AIKICKER_GITHUB_TOKEN || github.token }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+
+      - name: Save state
+        if: always() && !inputs.dry_run && hashFiles('.aikicker/state.json') != ''
+        uses: actions/cache/save@v6
+        with:
+          path: .aikicker
+          key: aikicker-state-${{ github.run_id }}

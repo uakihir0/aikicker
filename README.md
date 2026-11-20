@@ -1,0 +1,180 @@
+# aikicker
+
+クラウドで動く AI Coding Agent を見張って、止まっていたら動かし直し、本当に人間の判断が必要なときだけエスカレーションするツールです。現時点の対応エージェントは **Devin** です（v3 Organization API）。
+
+- リポジトリとゴールを YAML に宣言的に書く
+- 定期実行（GitHub Actions の cron を想定）ごとに、ゴールの達成状況と Devin セッションの状態を確認する
+- 未達のまま止まっていれば Devin にメッセージを送って再開させる（kick）
+- Devin が質問して待っている場合は、Claude が「人間が答える必要があるか」を判定する。不要なら Claude が返答して進めさせ、必要なら Discord にエスカレーションする
+- Discord のスレッドに人間が書いた返信は、次の実行で Devin に転送される
+
+## 仕組み
+
+```
+cron (GitHub Actions) ──▶ aikicker run
+                            │
+                            ├─ 1. セッション特定 (sessionId 固定 or タグで最新を検索)
+                            ├─ 2. エスカレーション中なら Discord スレッドの返信を回収 → Devin へ転送
+                            ├─ 3. ゴール判定 (pr / ci / file / command → 全部通ったら llm)
+                            ├─ 4. 判断 (下表)
+                            └─ 5. state を保存 (actions/cache で次の実行に引き継ぐ)
+```
+
+ゴール未達のときの判断:
+
+| Devin の状態 (`status` / `status_detail`) | aikicker の動作 |
+| --- | --- |
+| `running` / `working`（活動あり） | 待機 |
+| `running` / `working`（`stallMinutes` 以上活動なし） | kick |
+| `running` / `finished`（完了と言っているがゴール未達） | 未達のチェック内容を添えて kick |
+| `running` / `waiting_for_user` | Claude が判定 → 人間不要なら Claude の返答で kick / 必要ならエスカレーション |
+| `running` / `waiting_for_approval` | エスカレーション（safe mode の承認は人間が行う） |
+| `suspended` / `inactivity` | kick（メッセージ送信でセッションは自動再開する） |
+| `suspended` / `user_request` | 待機（人がわざと止めたものには触らない） |
+| `suspended` / クレジット・クォータ系 | エスカレーション |
+| `exit` / `error`、またはセッションがない | エスカレーション（`onSessionEnded: create` なら新しいセッションを作る） |
+| `new` / `claimed` / `resuming` | 待機 |
+
+安全装置:
+
+- 同じセッションへの kick は `kickCooldownMinutes` 以上あけ、`maxKicks` 回を超えたらエスカレーションに切り替える
+- エスカレーション中は kick も再エスカレーションもしない。人間が返信するか、セッションの状態が変わる（Devin の画面で直接答えた等）と解除される
+- ゴールを達成したターゲットは以後スキップする。ゴール定義を書き換えると再び監視対象になる
+- aikicker が Devin に送るメッセージには必ず `[aikicker]` を先頭に付ける
+
+## Discord での返信の流れ
+
+常駐プロセスを置かずに cron だけで双方向のやり取りができるよう、**Bot トークンで REST API をポーリング**する方式にしています（Gateway 接続や Interactions エンドポイントは不要）。
+
+1. エスカレーションのたびに、設定したチャンネルに投稿し、その投稿からスレッドを作る
+2. 次回以降の実行で、そのスレッドの新しいメッセージを読む
+3. 許可されたユーザー（`allowedUserIds`）の返信を、まとめて Devin のセッションに転送する
+4. 転送したらスレッドに「Forwarded to Devin」と書き、エスカレーションを閉じる。kick 回数もリセットする
+
+スレッド内で使えるコマンド:
+
+| コマンド | 動作 |
+| --- | --- |
+| （普通の文章） | Devin に転送 |
+| `!pause` | このターゲットの kick とエスカレーションを止める |
+| `!resume` | 再開する（エスカレーションを閉じ、kick 回数をリセット） |
+| `!done` | ゴール達成扱いにして監視を終える |
+
+返信が Devin に届くまでの遅延は cron の間隔（例: 15 分）です。急ぎの場合は Devin の画面で直接答えても構いません。その場合はセッションの状態変化を検知してエスカレーションが自動で閉じます。
+
+Discord を設定しない場合はログ（GitHub Actions のジョブログとジョブサマリー）に出力するだけになります。
+
+### Discord Bot の準備
+
+1. [Discord Developer Portal](https://discord.com/developers/applications) でアプリケーションを作り、Bot を追加してトークンを控える
+2. **Bot → Privileged Gateway Intents → Message Content Intent を有効にする**（無効のままだと返信の本文が空で届く）
+3. OAuth2 URL Generator で `bot` スコープと次の権限を付けてサーバーに招待する
+   - View Channels / Send Messages / Create Public Threads / Send Messages in Threads / Read Message History
+4. エスカレーション用チャンネルの ID と、Devin に指示してよい人のユーザー ID を控える（Discord の開発者モードで右クリック →「ID をコピー」）
+
+> [!WARNING]
+> `allowedUserIds` を空にすると、スレッドに書き込める人なら誰でも Devin に指示できてしまいます。必ず設定してください。
+
+## 設定ファイル
+
+完全な例は [examples/aikicker.yaml](examples/aikicker.yaml) にあります。
+
+```yaml
+version: 1
+devin:
+  orgId: org-xxxxxxxx         # または環境変数 DEVIN_ORG_ID
+notify:
+  discord:
+    channelId: "123456789012345678"
+    allowedUserIds: ["234567890123456789"]
+targets:
+  - name: dark-mode
+    repo: acme/web-app
+    goal:
+      description: |
+        設定画面にダークモードの切り替えを追加する。選んだテーマはリロード後も保持される。
+      checks:
+        - type: pr          # Devin が作った PR がマージ済み
+          state: merged
+        - type: ci          # その PR の CI が全部 green
+        - type: llm         # 上のチェックが全部通ったら Claude が PR の差分を見て判定
+          criterion: テーマの選択が永続化され、読み込み時に復元される
+    devin:
+      tags: ["aikicker:dark-mode"]   # このタグが付いた最新セッションを監視
+```
+
+### チェックの種類
+
+| type | 内容 | 主なオプション |
+| --- | --- | --- |
+| `pr` | PR の状態 | `state: merged \| open`、`number`（省略時は Devin が報告した PR のうち番号が最大のもの） |
+| `ci` | PR の head コミットの Check Runs とコミットステータス | `required: [名前...]`（省略時は報告された全チェック）、`number` |
+| `file` | リポジトリ内のファイル | `path`、`ref`、`contains`、`matches`（正規表現）、`exists: false` |
+| `command` | シェルコマンドの終了コード 0 | `run`、`cwd`、`timeoutSeconds` |
+| `llm` | 自然言語の受け入れ条件を Claude が判定 | `criterion`（省略時は `goal.description`） |
+
+- `llm` 以外のチェックを先に評価し、全部通ったときだけ `llm` を評価します（トークン節約）
+- `checks` を省略すると、`goal.description` 全体を `llm` チェックとして判定します
+- `llm` チェックには PR のタイトル・本文・変更ファイル・差分・Devin の直近メッセージが証拠として渡されます
+
+### セッションの特定
+
+- `devin.sessionId` を書くとそのセッションに固定されます
+- 書かない場合は `devin.tags`（既定は `aikicker:<name>`）が全部付いた、アーカイブされていない最新のセッションを使います。Devin 側でセッションにタグを付けておいてください
+- `policy.onSessionEnded: create` にすると、セッションがない・終了した場合に新しいセッションを作ります（同じタグ付き、`maxSessions` 回まで）。プロンプトは `devin.prompt`、省略時はゴールとチェックから自動生成します
+
+### ポリシー
+
+`defaults.policy` に全体の既定値、各ターゲットの `policy` に上書きを書きます。
+
+| キー | 既定値 | 意味 |
+| --- | --- | --- |
+| `maxKicks` | 5 | 1 セッションあたりの kick 上限。超えるとエスカレーション |
+| `kickCooldownMinutes` | 30 | kick の最小間隔 |
+| `stallMinutes` | 60 | `working` のまま活動がない時間がこれを超えたら停滞とみなす |
+| `onSessionEnded` | `escalate` | セッション終了・不在時の動作（`escalate` / `create`） |
+| `maxSessions` | 3 | aikicker が作るセッションの上限 |
+
+## 必要な認証情報
+
+| 環境変数 | 用途 |
+| --- | --- |
+| `DEVIN_API_KEY` | Devin の service user のキー（`cog_...`）。セッションの参照・メッセージ送信・作成に使う |
+| `DEVIN_ORG_ID` | Devin の組織 ID（設定ファイルに書く場合は不要） |
+| `GITHUB_TOKEN` | 対象リポジトリの PR / Checks / Contents の読み取り |
+| `ANTHROPIC_API_KEY` | `llm` チェックと `waiting_for_user` の判定（既定モデル `claude-opus-5-5`） |
+| `DISCORD_BOT_TOKEN` | `notify.discord` を設定した場合 |
+
+## 実行
+
+```sh
+pnpm install
+pnpm start validate -c aikicker.yaml          # 設定の検証のみ
+pnpm start run -c aikicker.yaml --dry-run      # 判定だけ行い、Devin/Discord には何も送らない
+pnpm start run -c aikicker.yaml                # 1 回分の監視を実行
+pnpm start run -c aikicker.yaml -t dark-mode   # 特定のターゲットだけ
+```
+
+Node.js 24 以上が必要です（TypeScript をビルドせずに Node の型除去機能で直接実行します）。いずれかのターゲットでエラーが起きると終了コード 1 を返します。
+
+### GitHub Actions で定期実行する
+
+[examples/github-workflow.yml](examples/github-workflow.yml) を、`aikicker.yaml` を置いたリポジトリの `.github/workflows/` にコピーします。
+
+- 15 分ごとに 1 回実行し、`concurrency` で同時実行を防ぎます
+- state（kick 回数、エスカレーション中のスレッド、Discord の既読位置）は `actions/cache` で次の実行に引き継ぎます
+- 結果はジョブサマリーに表で出ます
+- 既定の `GITHUB_TOKEN` はワークフローのあるリポジトリしか読めません。別リポジトリを監視する場合は、読み取り権限を持つ fine-grained PAT か GitHub App のトークンを `AIKICKER_GITHUB_TOKEN` に設定してください
+
+## 開発
+
+```sh
+pnpm typecheck
+pnpm test
+```
+
+## 制限事項・今後
+
+- 対応エージェントは今のところ Devin のみ（`src/devin/` と同じインターフェースで他のエージェントも追加できる構成にしています）
+- `findLatestSession` はタグで絞り込んだ一覧（最大 5 ページ）から探します。古いセッションを監視する場合は `sessionId` で固定してください
+- `actions/cache` は 7 日間アクセスがないと消えます。cron が止まっていた期間が長いと state がリセットされます（kick 回数・エスカレーション状態・達成済みの記録が初期化されます。達成済みのターゲットは再判定され、もう一度達成通知が出ます）

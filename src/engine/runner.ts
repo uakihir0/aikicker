@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
-import { type CheckDeps, type CheckResult, evaluateGoal, formatResults, type GoalResult } from "../checks.ts";
+import { type CheckDeps, type CheckResult, conversationId, evaluateGoal, formatResults, type GoalResult } from "../checks.ts";
 import type { Config, Target } from "../config.ts";
 import type { DevinApi, DevinSession } from "../devin/client.ts";
-import type { LlmApi } from "../llm/claude.ts";
+import type { LlmApi } from "../llm/llm.ts";
 import type { HumanReply, Notifier } from "../notify/notifier.ts";
 import { emptyTargetState, type State, type TargetState } from "../state.ts";
 import { type Decision, decide, lastActivity } from "./decide.ts";
@@ -172,6 +172,7 @@ async function processTarget(
         goal: target.goal.description,
         unmet: formatResults(goal.results.filter((r) => r.passed !== true)),
         transcript: messages.slice(-TRANSCRIPT_FOR_TRIAGE).map((m) => ({ source: m.source, message: m.message })),
+        conversationId: conversationId({ target, session }, "triage"),
       });
       if (triage.needs_human) {
         await escalate(target, ts, session, triage.reason, triage.question_for_human || triage.reason, deps, dry, now);

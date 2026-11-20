@@ -6,7 +6,7 @@ import { type Config, ConfigError, loadConfig } from "./config.ts";
 import { DevinClient } from "./devin/client.ts";
 import { type TargetOutcome, runOnce } from "./engine/runner.ts";
 import { GitHubClient } from "./github/client.ts";
-import { ClaudeLlm } from "./llm/claude.ts";
+import { OpenCodeGoLlm } from "./llm/opencode.ts";
 import { DiscordNotifier } from "./notify/discord.ts";
 import { LogNotifier, type Notifier } from "./notify/notifier.ts";
 import { loadState, saveState } from "./state.ts";
@@ -28,7 +28,7 @@ Environment:
   DEVIN_API_KEY         Devin service user key (cog_...)          [required for run]
   DEVIN_ORG_ID          Devin organization ID (if not in config)
   GITHUB_TOKEN          GitHub token with read access to target repositories
-  ANTHROPIC_API_KEY     Claude API key (used for llm checks and triage)
+  OPENCODE_API_KEY      OpenCode Go API key (used for llm checks and triage)
   DISCORD_BOT_TOKEN     Discord bot token (when notify.discord is configured)
 `;
 
@@ -74,7 +74,13 @@ async function main(argv: string[]): Promise<number> {
   const deps = {
     devin: new DevinClient({ baseUrl: config.devin.baseUrl, orgId: config.devin.orgId, apiKey: devinKey }),
     github: new GitHubClient({ token: env.GITHUB_TOKEN ?? env.GH_TOKEN }),
-    llm: new ClaudeLlm({ model: config.llm.model, effort: config.llm.effort }),
+    llm: new OpenCodeGoLlm({
+      apiKey: env.OPENCODE_API_KEY || undefined,
+      model: config.llm.model,
+      baseUrl: config.llm.baseUrl,
+      effort: config.llm.effort,
+      jsonSchema: config.llm.jsonSchema,
+    }),
     notifier: buildNotifier(config),
     runCommand: shellRunner,
     log,

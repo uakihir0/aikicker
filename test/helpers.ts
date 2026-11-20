@@ -2,7 +2,7 @@ import { parseConfig, type Config, type Target } from "../src/config.ts";
 import type { CheckDeps, CommandRunner } from "../src/checks.ts";
 import type { CreateSessionInput, DevinApi, DevinMessage, DevinSession } from "../src/devin/client.ts";
 import type { CheckRun, GitHubApi, PullFile, PullRequest } from "../src/github/client.ts";
-import type { GoalJudgeInput, GoalVerdict, LlmApi, Triage, TriageInput } from "../src/llm/claude.ts";
+import type { GoalJudgeInput, GoalVerdict, LlmApi, Triage, TriageInput } from "../src/llm/llm.ts";
 import type { EscalationNotice, HumanReply, Notifier, OpenedEscalation } from "../src/notify/notifier.ts";
 
 export const NOW = Date.parse("2026-11-20T12:00:00Z");

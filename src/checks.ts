@@ -2,7 +2,7 @@ import { exec } from "node:child_process";
 import type { Check, Target } from "./config.ts";
 import type { DevinMessage, DevinSession } from "./devin/client.ts";
 import { type GitHubApi, type PullRequest, parsePrUrls } from "./github/client.ts";
-import { type LlmApi, MAX_EVIDENCE_CHARS } from "./llm/claude.ts";
+import { type LlmApi, MAX_EVIDENCE_CHARS } from "./llm/llm.ts";
 
 export interface CheckResult {
   label: string;
@@ -72,7 +72,12 @@ export async function evaluateGoal(ctx: CheckContext, deps: CheckDeps): Promise<
       continue;
     }
     const evidence = await buildEvidence(ctx, deps, getPull, results);
-    const verdict = await deps.llm.judgeGoal({ goal: ctx.target.goal.description, criterion, evidence });
+    const verdict = await deps.llm.judgeGoal({
+      goal: ctx.target.goal.description,
+      criterion,
+      evidence,
+      conversationId: conversationId(ctx, "judge"),
+    });
     results.push({ label, passed: verdict.met, detail: verdict.reason });
   }
 
@@ -224,6 +229,11 @@ function reportedPrNumbers(ctx: CheckContext): Map<string, number[]> {
     map.set(key, [...(map.get(key) ?? []), number]);
   }
   return map;
+}
+
+/** Stable per target + session + purpose, as OpenCode Go expects for `x-opencode-session`. */
+export function conversationId(ctx: { target: { name: string }; session: { session_id: string } | null }, purpose: string): string {
+  return `aikicker-${ctx.target.name}-${ctx.session?.session_id ?? "nosession"}-${purpose}`;
 }
 
 function prRef(repo: string, pr: PullRequest): string {

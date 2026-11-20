@@ -75,6 +75,9 @@ export const CheckSchema = z.discriminatedUnion("type", [
 ]);
 export type Check = z.infer<typeof CheckSchema>;
 
+export const DEFAULT_LLM_MODEL = "glm-5.3";
+export const DEFAULT_LLM_BASE_URL = "https://opencode.ai/inference/go/openai/v1";
+
 const POLICY_DEFAULTS = {
   maxKicks: 5,
   kickCooldownMinutes: 30,
@@ -153,12 +156,20 @@ export const ConfigSchema = z.object({
       baseUrl: z.url().default("https://api.devin.ai"),
     })
     .default({ baseUrl: "https://api.devin.ai" }),
+  /** LLM used for `llm` checks and waiting-for-user triage (OpenCode Go). */
   llm: z
     .object({
-      model: z.string().default("claude-opus-5-5"),
-      effort: z.enum(["low", "medium", "high", "xhigh", "max"]).default("medium"),
+      provider: z.literal("opencode-go").default("opencode-go"),
+      /** OpenCode Go model ID (see https://opencode.ai/inference/go/v1/models). */
+      model: z.string().min(1).default(DEFAULT_LLM_MODEL),
+      /** OpenAI-compatible endpoint of OpenCode Go. */
+      baseUrl: z.url().default(DEFAULT_LLM_BASE_URL),
+      /** Sent as `reasoning_effort`; accepted values depend on the model. Omitted = model default. */
+      effort: z.string().optional(),
+      /** Request JSON-schema structured output. Turn off for models without structured output support. */
+      jsonSchema: z.boolean().default(true),
     })
-    .default({ model: "claude-opus-5-5", effort: "medium" }),
+    .default({ provider: "opencode-go", model: DEFAULT_LLM_MODEL, baseUrl: DEFAULT_LLM_BASE_URL, jsonSchema: true }),
   notify: z
     .object({
       discord: DiscordSchema.optional(),

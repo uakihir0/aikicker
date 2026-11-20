@@ -10,8 +10,8 @@ devin:
 # Model IDs: https://opencode.ai/inference/go/v1/models
 llm:
   provider: opencode-go
-  model: glm-5.3
-  # effort: high        # sent as reasoning_effort; allowed values depend on the model
+  model: deepseek-v4.1-flash
+  # effort: high        # sent as reasoning_effort (deepseek-v4.1-flash: low / high / max)
   # jsonSchema: false   # for models without structured output support
 
 notify:

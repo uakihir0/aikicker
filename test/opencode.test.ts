@@ -17,7 +17,7 @@ const judgeInput = { goal: "g", criterion: "c", evidence: "e", conversationId: "
 
 test("calls OpenCode Go chat completions with the required headers and JSON schema", async () => {
   const { calls, impl } = fakeFetch(['{"met":true,"reason":"ok"}']);
-  const llm = new OpenCodeGoLlm({ apiKey: "k", model: "glm-5.3", effort: "high", fetch: impl });
+  const llm = new OpenCodeGoLlm({ apiKey: "k", model: "deepseek-v4.1-flash", effort: "high", fetch: impl });
   const verdict = await llm.judgeGoal(judgeInput);
   assert.deepEqual(verdict, { met: true, reason: "ok" });
 
@@ -26,7 +26,7 @@ test("calls OpenCode Go chat completions with the required headers and JSON sche
   assert.equal(c.headers.get("authorization"), "Bearer k");
   assert.equal(c.headers.get("user-agent"), "aikicker/0.1.0");
   assert.equal(c.headers.get("x-opencode-session"), "aikicker-t1-devin-1-judge");
-  assert.equal(c.body.model, "glm-5.3");
+  assert.equal(c.body.model, "deepseek-v4.1-flash");
   assert.equal(c.body.reasoning_effort, "high");
   const rf = c.body.response_format as { type: string; json_schema: { name: string; schema: { required: string[] } } };
   assert.equal(rf.type, "json_schema");
@@ -43,7 +43,7 @@ test("omits response_format when jsonSchema is false and effort when unset", asy
 
 test("retries once with feedback when the reply does not match the schema", async () => {
   const { calls, impl } = fakeFetch(["I think it is met.", '```json\n{"met":true,"reason":"fixed"}\n```']);
-  const llm = new OpenCodeGoLlm({ apiKey: "k", model: "glm-5.3", fetch: impl });
+  const llm = new OpenCodeGoLlm({ apiKey: "k", model: "deepseek-v4.1-flash", fetch: impl });
   assert.deepEqual(await llm.judgeGoal(judgeInput), { met: true, reason: "fixed" });
   assert.equal(calls.length, 2);
   const msgs = calls[1]!.body.messages as { role: string; content: string }[];
@@ -53,12 +53,12 @@ test("retries once with feedback when the reply does not match the schema", asyn
 
 test("gives up after the retry", async () => {
   const { impl } = fakeFetch(["nope"]);
-  const llm = new OpenCodeGoLlm({ apiKey: "k", model: "glm-5.3", fetch: impl });
+  const llm = new OpenCodeGoLlm({ apiKey: "k", model: "deepseek-v4.1-flash", fetch: impl });
   await assert.rejects(llm.judgeGoal(judgeInput), /did not match the expected schema/);
 });
 
 test("requires an API key only when actually called", async () => {
-  const llm = new OpenCodeGoLlm({ apiKey: undefined, model: "glm-5.3" });
+  const llm = new OpenCodeGoLlm({ apiKey: undefined, model: "deepseek-v4.1-flash" });
   await assert.rejects(llm.judgeGoal(judgeInput), /OPENCODE_API_KEY is required/);
 });
 

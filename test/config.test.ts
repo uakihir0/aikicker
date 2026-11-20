@@ -11,7 +11,7 @@ test("applies defaults and default tags", () => {
   const cfg = parseConfig(base, { DEVIN_ORG_ID: "org-env" });
   assert.equal(cfg.devin.orgId, "org-env");
   assert.equal(cfg.llm.provider, "opencode-go");
-  assert.equal(cfg.llm.model, "glm-5.3");
+  assert.equal(cfg.llm.model, "deepseek-v4.1-flash");
   assert.equal(cfg.llm.baseUrl, "https://opencode.ai/inference/go/openai/v1");
   const t = cfg.targets[0]!;
   assert.deepEqual(t.devin.tags, ["aikicker:a"]);

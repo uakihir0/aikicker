@@ -161,14 +161,16 @@ Devin のセッションは複数のリポジトリで PR を作ることがあ�
 ```yaml
 llm:
   provider: opencode-go
-  model: glm-5.3        # 既定値。使えるモデルは https://opencode.ai/inference/go/v1/models
-  # effort: high        # reasoning_effort として送る。使える値はモデルによって違う
+  model: deepseek-v4.1-flash  # 既定値。使えるモデルは https://opencode.ai/inference/go/v1/models
+  # effort: high              # reasoning_effort として送る（deepseek-v4.1-flash は low / high / max）
   # jsonSchema: false   # structured output に対応していないモデルを使う場合
 ```
 
 - 返答は JSON Schema で形を指定し（`response_format: json_schema`）、受け取った後もスキーマで検証します。形が合わなければ 1 回だけ指摘して聞き直します
 - OpenCode Go の要件に合わせて、User-Agent は `aikicker/0.1.0`、`x-opencode-session` には「ターゲット・セッション・用途」ごとに固定の ID を送ります
 - モデル一覧の `capabilities.structured_output` が `true` でないモデル（例: `minimax-m3`、`hy4`）を使う場合は `jsonSchema: false` にしてください。その場合もプロンプトでスキーマを指示し、返答を検証します
+- 既定の `deepseek-v4.1-flash` を使うには、OpenCode Console の workspace のプライバシー設定でリージョンを **Global** にしておく必要があります
+- `deepseek-v4.1-flash` は平日の UTC 01:00–04:00 と 06:00–10:00（日本時間 10:00–13:00 と 15:00–19:00）は利用枠の消費が 2 倍になります
 - 使った分は OpenCode Go の利用枠（5 時間・週・月）から引かれます。`llm` チェックは他のチェックが全部通ったときだけ、`waiting_for_user` の判定は Devin が待っているときだけ呼ぶので、通常の監視ではほとんど消費しません
 
 ### ポリシー

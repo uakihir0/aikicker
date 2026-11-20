@@ -75,7 +75,7 @@ export const CheckSchema = z.discriminatedUnion("type", [
 ]);
 export type Check = z.infer<typeof CheckSchema>;
 
-export const DEFAULT_LLM_MODEL = "glm-5.3";
+export const DEFAULT_LLM_MODEL = "deepseek-v4.1-flash";
 export const DEFAULT_LLM_BASE_URL = "https://opencode.ai/inference/go/openai/v1";
 
 const POLICY_DEFAULTS = {

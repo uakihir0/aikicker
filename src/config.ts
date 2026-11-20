@@ -1,0 +1,226 @@
+import { readFile } from "node:fs/promises";
+import { parse as parseYaml } from "yaml";
+import { z } from "zod";
+
+/**
+ * Declarative goal checks. A goal is met only when every check passes.
+ * Deterministic checks run first; `llm` checks run only when all
+ * deterministic checks already pass (to save tokens).
+ */
+const PrCheck = z.object({
+  type: z.literal("pr"),
+  /** Required PR state. `merged` implies the PR was closed via merge. */
+  state: z.enum(["open", "merged"]).default("merged"),
+  /** Explicit PR number. Defaults to the PR(s) Devin reported on the session. */
+  number: z.number().int().positive().optional(),
+});
+
+const CiCheck = z.object({
+  type: z.literal("ci"),
+  /** Explicit PR number. Defaults to the PR(s) Devin reported on the session. */
+  number: z.number().int().positive().optional(),
+  /** Check-run names that must be present and green. Empty = all reported checks. */
+  required: z.array(z.string()).default([]),
+});
+
+const FileCheck = z
+  .object({
+    type: z.literal("file"),
+    path: z.string().min(1),
+    /** Git ref to inspect. Defaults to the repository's default branch. */
+    ref: z.string().optional(),
+    contains: z.string().optional(),
+    /** JavaScript regular expression source, matched against the file content. */
+    matches: z.string().optional(),
+    /** Set to false to require the file to be absent. */
+    exists: z.boolean().default(true),
+  })
+  .refine((c) => c.matches === undefined || isValidRegex(c.matches), {
+    message: "`matches` must be a valid regular expression",
+    path: ["matches"],
+  });
+
+const CommandCheck = z.object({
+  type: z.literal("command"),
+  /** Shell command; passes when it exits with status 0. */
+  run: z.string().min(1),
+  cwd: z.string().optional(),
+  timeoutSeconds: z.number().int().positive().default(300),
+});
+
+const LlmCheck = z.object({
+  type: z.literal("llm"),
+  /** Natural-language acceptance criterion. Defaults to the goal description. */
+  criterion: z.string().optional(),
+});
+
+export const CheckSchema = z.discriminatedUnion("type", [
+  PrCheck,
+  CiCheck,
+  FileCheck,
+  CommandCheck,
+  LlmCheck,
+]);
+export type Check = z.infer<typeof CheckSchema>;
+
+const POLICY_DEFAULTS = {
+  maxKicks: 5,
+  kickCooldownMinutes: 30,
+  stallMinutes: 60,
+  onSessionEnded: "escalate",
+  maxSessions: 3,
+} as const;
+
+/** Policy fields without defaults, so that partial overrides can be layered. */
+const PolicyOverrideSchema = z.object({
+  /** Maximum number of kicks sent to a single session before escalating. */
+  maxKicks: z.number().int().nonnegative().optional(),
+  /** Minimum minutes between two kicks to the same session. */
+  kickCooldownMinutes: z.number().nonnegative().optional(),
+  /** A "working" session with no activity for this long is considered stalled. */
+  stallMinutes: z.number().positive().optional(),
+  /** What to do when the session has exited/errored (or none exists) but the goal is not met. */
+  onSessionEnded: z.enum(["escalate", "create"]).optional(),
+  /** Upper bound on sessions aikicker creates for one target (with onSessionEnded: create). */
+  maxSessions: z.number().int().nonnegative().optional(),
+});
+type PolicyOverride = z.infer<typeof PolicyOverrideSchema>;
+export type Policy = { [K in keyof PolicyOverride]-?: Exclude<PolicyOverride[K], undefined> };
+
+const DevinTargetSchema = z.object({
+  /** Pin a specific session. If omitted, the newest session matching `tags` is used. */
+  sessionId: z.string().optional(),
+  /** Tags used to discover the session. Defaults to [`aikicker:<target name>`]. */
+  tags: z.array(z.string()).optional(),
+  /** Prompt used when aikicker has to create a session. Defaults to one built from the goal. */
+  prompt: z.string().optional(),
+  playbookId: z.string().optional(),
+  maxAcuLimit: z.number().int().positive().optional(),
+});
+
+export const TargetSchema = z.object({
+  name: z
+    .string()
+    .regex(/^[A-Za-z0-9._-]+$/, "use only letters, digits, '.', '_' and '-'"),
+  /** GitHub repository in `owner/repo` form. */
+  repo: z.string().regex(/^[^/\s]+\/[^/\s]+$/, "must be in owner/repo form"),
+  goal: z.object({
+    description: z.string().min(1),
+    checks: z.array(CheckSchema).default([]),
+  }),
+  devin: DevinTargetSchema.default({}),
+  policy: PolicyOverrideSchema.default({}),
+  /** Set to false to skip this target without removing it. */
+  enabled: z.boolean().default(true),
+});
+export type TargetInput = z.infer<typeof TargetSchema>;
+
+const DiscordSchema = z.object({
+  /** Channel where escalations are posted (a thread is opened per escalation). */
+  channelId: z.string().min(1),
+  /**
+   * Discord user IDs allowed to instruct Devin through thread replies.
+   * Replies from anyone else are ignored. Empty = anyone who can post in the thread.
+   */
+  allowedUserIds: z.array(z.string()).default([]),
+  /** Optional mention prefix for escalation posts, e.g. "<@&ROLE_ID>". */
+  mention: z.string().optional(),
+});
+
+export const ConfigSchema = z.object({
+  version: z.literal(1),
+  devin: z
+    .object({
+      /** Devin organization ID (`org-...`). Falls back to $DEVIN_ORG_ID. */
+      orgId: z.string().optional(),
+      baseUrl: z.url().default("https://api.devin.ai"),
+    })
+    .default({ baseUrl: "https://api.devin.ai" }),
+  llm: z
+    .object({
+      model: z.string().default("claude-opus-5-5"),
+      effort: z.enum(["low", "medium", "high", "xhigh", "max"]).default("medium"),
+    })
+    .default({ model: "claude-opus-5-5", effort: "medium" }),
+  notify: z
+    .object({
+      discord: DiscordSchema.optional(),
+    })
+    .default({}),
+  defaults: z.object({ policy: PolicyOverrideSchema.default({}) }).default({ policy: {} }),
+  targets: z.array(TargetSchema).min(1),
+});
+export type ConfigInput = z.infer<typeof ConfigSchema>;
+
+export type Target = Omit<TargetInput, "policy" | "devin"> & {
+  policy: Policy;
+  devin: TargetInput["devin"] & { tags: string[] };
+};
+
+export type Config = Omit<ConfigInput, "targets" | "defaults"> & {
+  devin: ConfigInput["devin"] & { orgId: string };
+  targets: Target[];
+};
+
+export class ConfigError extends Error {
+  override name = "ConfigError";
+}
+
+function isValidRegex(source: string): boolean {
+  try {
+    new RegExp(source);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Parse and normalize a config object (already decoded from YAML/JSON). */
+export function parseConfig(raw: unknown, env: NodeJS.ProcessEnv = process.env): Config {
+  const result = ConfigSchema.safeParse(raw);
+  if (!result.success) {
+    throw new ConfigError(`Invalid config:\n${z.prettifyError(result.error)}`);
+  }
+  const cfg = result.data;
+
+  const orgId = cfg.devin.orgId ?? env.DEVIN_ORG_ID;
+  if (!orgId) {
+    throw new ConfigError("Devin organization ID is missing: set devin.orgId or $DEVIN_ORG_ID");
+  }
+
+  const names = new Set<string>();
+  for (const t of cfg.targets) {
+    if (names.has(t.name)) throw new ConfigError(`Duplicate target name: ${t.name}`);
+    names.add(t.name);
+  }
+
+  const basePolicy: Policy = { ...POLICY_DEFAULTS, ...stripUndefined(cfg.defaults.policy) };
+  const targets: Target[] = cfg.targets.map((t) => ({
+    ...t,
+    policy: { ...basePolicy, ...stripUndefined(t.policy) },
+    devin: { ...t.devin, tags: t.devin.tags ?? [`aikicker:${t.name}`] },
+  }));
+
+  const { defaults: _defaults, ...rest } = cfg;
+  return { ...rest, devin: { ...cfg.devin, orgId }, targets };
+}
+
+export async function loadConfig(path: string, env: NodeJS.ProcessEnv = process.env): Promise<Config> {
+  let text: string;
+  try {
+    text = await readFile(path, "utf8");
+  } catch (err) {
+    throw new ConfigError(`Cannot read config file ${path}: ${(err as Error).message}`);
+  }
+  let raw: unknown;
+  try {
+    raw = parseYaml(text);
+  } catch (err) {
+    throw new ConfigError(`Cannot parse ${path} as YAML: ${(err as Error).message}`);
+  }
+  return parseConfig(raw, env);
+}
+
+function stripUndefined<T extends object>(obj: T): Partial<T> {
+  return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)) as Partial<T>;
+}

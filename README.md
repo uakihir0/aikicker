@@ -147,8 +147,11 @@ targets:
 
 ## 実行
 
+認証情報は `.env` に書きます（`.env.example` をコピーして値を入れる。`.env` は git 管理外）。`pnpm start` は `.env` を自動で読み込みます。
+
 ```sh
 pnpm install
+cp .env.example .env   # 値を記入
 pnpm start validate -c aikicker.yaml          # 設定の検証のみ
 pnpm start run -c aikicker.yaml --dry-run      # 判定だけ行い、Devin/Discord には何も送らない
 pnpm start run -c aikicker.yaml                # 1 回分の監視を実行

@@ -7,8 +7,18 @@ import { z } from "zod";
  * Deterministic checks run first; `llm` checks run only when all
  * deterministic checks already pass (to save tokens).
  */
+const RepoName = z.string().regex(/^[^/\s]+\/[^/\s]+$/, "must be in owner/repo form");
+
+/**
+ * Repository a check applies to. Must be one of the target's repos.
+ * - pr / ci: omitted = every target repo in which the session opened a PR.
+ * - file: may be omitted only when the target has a single repo.
+ */
+const CheckRepo = RepoName.optional();
+
 const PrCheck = z.object({
   type: z.literal("pr"),
+  repo: CheckRepo,
   /** Required PR state. `merged` implies the PR was closed via merge. */
   state: z.enum(["open", "merged"]).default("merged"),
   /** Explicit PR number. Defaults to the PR(s) Devin reported on the session. */
@@ -17,6 +27,7 @@ const PrCheck = z.object({
 
 const CiCheck = z.object({
   type: z.literal("ci"),
+  repo: CheckRepo,
   /** Explicit PR number. Defaults to the PR(s) Devin reported on the session. */
   number: z.number().int().positive().optional(),
   /** Check-run names that must be present and green. Empty = all reported checks. */
@@ -26,6 +37,7 @@ const CiCheck = z.object({
 const FileCheck = z
   .object({
     type: z.literal("file"),
+    repo: CheckRepo,
     path: z.string().min(1),
     /** Git ref to inspect. Defaults to the repository's default branch. */
     ref: z.string().optional(),
@@ -102,8 +114,13 @@ export const TargetSchema = z.object({
   name: z
     .string()
     .regex(/^[A-Za-z0-9._-]+$/, "use only letters, digits, '.', '_' and '-'"),
-  /** GitHub repository in `owner/repo` form. */
-  repo: z.string().regex(/^[^/\s]+\/[^/\s]+$/, "must be in owner/repo form"),
+  /** GitHub repository in `owner/repo` form (shorthand for a single-entry `repos`). */
+  repo: RepoName.optional(),
+  /**
+   * Repositories the Devin session works on. A session may span several
+   * repositories; PRs are tracked per repository.
+   */
+  repos: z.array(RepoName).min(1).optional(),
   goal: z.object({
     description: z.string().min(1),
     checks: z.array(CheckSchema).default([]),
@@ -152,7 +169,9 @@ export const ConfigSchema = z.object({
 });
 export type ConfigInput = z.infer<typeof ConfigSchema>;
 
-export type Target = Omit<TargetInput, "policy" | "devin"> & {
+export type Target = Omit<TargetInput, "policy" | "devin" | "repo" | "repos"> & {
+  /** Normalized, de-duplicated list of repositories (never empty). */
+  repos: string[];
   policy: Policy;
   devin: TargetInput["devin"] & { tags: string[] };
 };
@@ -195,11 +214,13 @@ export function parseConfig(raw: unknown, env: NodeJS.ProcessEnv = process.env):
   }
 
   const basePolicy: Policy = { ...POLICY_DEFAULTS, ...stripUndefined(cfg.defaults.policy) };
-  const targets: Target[] = cfg.targets.map((t) => ({
+  const targets: Target[] = cfg.targets.map(({ repo, repos, ...t }) => ({
     ...t,
+    repos: normalizeRepos(t.name, repo, repos),
     policy: { ...basePolicy, ...stripUndefined(t.policy) },
     devin: { ...t.devin, tags: t.devin.tags ?? [`aikicker:${t.name}`] },
   }));
+  for (const t of targets) validateCheckRepos(t);
 
   const { defaults: _defaults, ...rest } = cfg;
   return { ...rest, devin: { ...cfg.devin, orgId }, targets };
@@ -219,6 +240,32 @@ export async function loadConfig(path: string, env: NodeJS.ProcessEnv = process.
     throw new ConfigError(`Cannot parse ${path} as YAML: ${(err as Error).message}`);
   }
   return parseConfig(raw, env);
+}
+
+function normalizeRepos(name: string, repo: string | undefined, repos: string[] | undefined): string[] {
+  const all = [...(repo ? [repo] : []), ...(repos ?? [])];
+  if (all.length === 0) throw new ConfigError(`Target ${name}: set \`repo\` or \`repos\``);
+  const seen = new Map<string, string>();
+  for (const r of all) if (!seen.has(r.toLowerCase())) seen.set(r.toLowerCase(), r);
+  return [...seen.values()];
+}
+
+/** Every repo referenced by a check must belong to the target; ambiguous checks are rejected. */
+function validateCheckRepos(t: Target): void {
+  const known = new Set(t.repos.map((r) => r.toLowerCase()));
+  t.goal.checks.forEach((c, i) => {
+    const where = `Target ${t.name}, goal.checks[${i}] (${c.type})`;
+    if (c.type === "command" || c.type === "llm") return;
+    if (c.repo !== undefined && !known.has(c.repo.toLowerCase())) {
+      throw new ConfigError(`${where}: repo ${c.repo} is not in the target's repos (${t.repos.join(", ")})`);
+    }
+    if (c.repo === undefined && t.repos.length > 1) {
+      if (c.type === "file") throw new ConfigError(`${where}: set \`repo\` because the target has several repos`);
+      if (c.number !== undefined) {
+        throw new ConfigError(`${where}: \`number\` needs \`repo\` because the target has several repos`);
+      }
+    }
+  });
 }
 
 function stripUndefined<T extends object>(obj: T): Partial<T> {

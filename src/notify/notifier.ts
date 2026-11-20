@@ -1,6 +1,6 @@
 export interface EscalationNotice {
   target: string;
-  repo: string;
+  repos: string[];
   sessionUrl: string | null;
   reason: string;
   /** What the human is asked to decide / answer. */

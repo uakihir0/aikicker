@@ -32,7 +32,7 @@ test("openEscalation posts to the channel and opens a thread on that message", a
   const d = new DiscordNotifier({ token: "tok", channelId: "C1", mention: "<@&R1>", fetch: impl });
   const opened = await d.openEscalation({
     target: "t1",
-    repo: "acme/app",
+    repos: ["acme/app"],
     sessionUrl: "https://app.devin.ai/sessions/1",
     reason: "needs a key",
     question: "Which account?",

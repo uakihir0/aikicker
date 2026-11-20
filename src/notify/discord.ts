@@ -49,7 +49,7 @@ export class DiscordNotifier implements Notifier {
   }
 
   async openEscalation(n: EscalationNotice): Promise<OpenedEscalation> {
-    const header = `🚨 **aikicker: human input needed** — \`${n.target}\` (${n.repo})`;
+    const header = `🚨 **aikicker: human input needed** — \`${n.target}\` (${n.repos.join(", ")})`;
     const lines = [
       this.mention ? `${this.mention} ${header}` : header,
       ...(n.sessionUrl ? [`Session: <${n.sessionUrl}>`] : []),

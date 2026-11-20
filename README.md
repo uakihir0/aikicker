@@ -107,15 +107,46 @@ targets:
 
 | type | 内容 | 主なオプション |
 | --- | --- | --- |
-| `pr` | PR の状態 | `state: merged \| open`、`number`（省略時は Devin が報告した PR のうち番号が最大のもの） |
-| `ci` | PR の head コミットの Check Runs とコミットステータス | `required: [名前...]`（省略時は報告された全チェック）、`number` |
-| `file` | リポジトリ内のファイル | `path`、`ref`、`contains`、`matches`（正規表現）、`exists: false` |
+| `pr` | PR の状態 | `state: merged \| open`、`repo`、`number` |
+| `ci` | PR の head コミットの Check Runs とコミットステータス | `required: [名前...]`（省略時は報告された全チェック）、`repo`、`number` |
+| `file` | リポジトリ内のファイル | `repo`、`path`、`ref`、`contains`、`matches`（正規表現）、`exists: false` |
 | `command` | シェルコマンドの終了コード 0 | `run`、`cwd`、`timeoutSeconds` |
 | `llm` | 自然言語の受け入れ条件を Claude が判定 | `criterion`（省略時は `goal.description`） |
 
 - `llm` 以外のチェックを先に評価し、全部通ったときだけ `llm` を評価します（トークン節約）
 - `checks` を省略すると、`goal.description` 全体を `llm` チェックとして判定します
 - `llm` チェックには PR のタイトル・本文・変更ファイル・差分・Devin の直近メッセージが証拠として渡されます
+
+### 複数リポジトリにまたがるセッション
+
+Devin のセッションは複数のリポジトリで PR を作ることがあるので、ターゲットには `repos` で複数のリポジトリを書けます（`repo: x` は `repos: [x]` の省略形）。
+
+```yaml
+  - name: checkout-v2
+    repos: [acme/api, acme/web]
+    goal:
+      description: API と Web の両方に新しい決済フローを入れる
+      checks:
+        - type: pr              # repo 省略: PR があるリポジトリそれぞれで、最新の PR がマージ済み
+          state: merged
+        - type: pr              # repo 指定: acme/api に PR があり、マージ済み
+          repo: acme/api
+        - type: ci
+          repo: acme/web
+          required: ["e2e"]
+        - type: file
+          repo: acme/api        # 複数リポジトリのターゲットでは file に repo が必須
+          path: openapi.yaml
+          contains: /v2/checkout
+```
+
+- `pr` / `ci` で `repo` を省略すると、Devin がそのセッションで報告した PR のうち、ターゲットの各リポジトリで番号が最大のものをすべて評価します（PR がまだ 1 つもなければ未達）。PR が必須のリポジトリは `repo` を指定したチェックを足してください
+- `ci` の `required` はリポジトリごとにチェック名が違うことが多いので、`repo` と一緒に使うのがおすすめです
+- `file` と `number` 指定は、複数リポジトリのターゲットでは `repo` が必須です（設定の検証でエラーになります）
+- ターゲットの `repos` に含まれないリポジトリの PR は評価しません（`llm` チェックには「対象外の PR がある」と伝えます）
+- `onSessionEnded: create` で作るセッションには `repos` 全部を渡します
+
+1 つのセッションを複数のターゲットで監視することもできます（例: リポジトリごとにゴールを分ける）。その場合、kick のクールダウンはセッション単位で共有し、どれか 1 つのターゲットがエスカレーション中なら他のターゲットは待機するので、同じセッションに kick やエスカレーションが重なることはありません。
 
 ### セッションの特定
 

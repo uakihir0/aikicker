@@ -43,7 +43,7 @@ export async function runOnce(config: Config, state: State, deps: RunnerDeps, op
     const tstate = (state.targets[target.name] ??= emptyTargetState());
     let outcome: TargetOutcome;
     try {
-      outcome = await processTarget(target, tstate, deps, opts);
+      outcome = await processTarget(target, tstate, state, deps, opts);
     } catch (err) {
       outcome = {
         target: target.name,
@@ -64,6 +64,7 @@ export async function runOnce(config: Config, state: State, deps: RunnerDeps, op
 async function processTarget(
   target: Target,
   ts: TargetState,
+  all: State,
   deps: RunnerDeps,
   opts: RunOptions,
 ): Promise<TargetOutcome> {
@@ -118,12 +119,28 @@ async function processTarget(
     return out("wait", `waiting for a human: ${ts.escalation.reason}`, session, goal.results);
   }
 
+  // A session can be shared by several targets (e.g. one session spanning
+  // several repositories, split into per-repo targets). Do not pile up on it:
+  // honor another target's open escalation and the newest kick from any target.
+  const others = session ? otherTargetsOnSession(all, target.name, session.session_id) : [];
+  if (!goal.met) {
+    const escalatedBy = others.find(([, s]) => s.escalation);
+    if (escalatedBy) {
+      return out("wait", `target ${escalatedBy[0]} is already waiting for a human on this session`, session, goal.results);
+    }
+  }
+  const sharedLastKick = [ts, ...others.map(([, s]) => s)]
+    .map((s) => s.lastKickAt)
+    .filter((x): x is string => x !== undefined)
+    .sort()
+    .at(-1);
+
   // 4. Decide and act.
   const decision = decide({
     goalMet: goal.met,
     session,
     lastActivityMs: session ? lastActivity(session, messages) : null,
-    state: ts,
+    state: { ...ts, lastKickAt: sharedLastKick },
     policy: target.policy,
     sessionPinned: Boolean(target.devin.sessionId),
     now,
@@ -135,7 +152,7 @@ async function processTarget(
         if (ts.escalation) await closeEscalation(ts, deps, dry, "✅ Goal met. Closing this escalation.");
         ts.doneAt = new Date(now).toISOString();
         ts.goalHash = hash;
-        await deps.notifier.announce(`✅ aikicker: goal met for \`${target.name}\` (${target.repo})${session ? ` — <${session.url}>` : ""}`);
+        await deps.notifier.announce(`✅ aikicker: goal met for \`${target.name}\` (${target.repos.join(", ")})${session ? ` — <${session.url}>` : ""}`);
       }
       return out("done", decision.reason, session, goal.results);
     }
@@ -175,7 +192,7 @@ async function processTarget(
         prompt: target.devin.prompt ?? buildCreatePrompt(target, goal.results),
         title: `aikicker: ${target.name}`,
         tags: target.devin.tags,
-        repos: [target.repo],
+        repos: target.repos,
         playbookId: target.devin.playbookId,
         maxAcuLimit: target.devin.maxAcuLimit,
       });
@@ -263,7 +280,7 @@ async function escalate(
   if (dry) return;
   const opened = await deps.notifier.openEscalation({
     target: target.name,
-    repo: target.repo,
+    repos: target.repos,
     sessionUrl: session?.url ?? null,
     reason,
     question,
@@ -316,7 +333,7 @@ export function buildKickMessage(target: Target, results: CheckResult[], reason:
 
 export function buildCreatePrompt(target: Target, results: CheckResult[]): string {
   return [
-    `Repository: ${target.repo}`,
+    `Repositories: ${target.repos.join(", ")}`,
     "",
     "Goal:",
     target.goal.description.trim(),
@@ -328,6 +345,10 @@ export function buildCreatePrompt(target: Target, results: CheckResult[]): strin
   ].join("\n");
 }
 
+function otherTargetsOnSession(all: State, self: string, sessionId: string): [string, TargetState][] {
+  return Object.entries(all.targets).filter(([name, s]) => name !== self && s.sessionId === sessionId && !s.doneAt);
+}
+
 function statusKey(s: DevinSession): string {
   return `${s.session_id}:${s.status}:${s.status_detail ?? ""}`;
 }
@@ -335,7 +356,7 @@ function statusKey(s: DevinSession): string {
 /** Fingerprint of the parts of a target that define "done". */
 export function targetHash(t: Target): string {
   return createHash("sha256")
-    .update(JSON.stringify({ repo: t.repo, goal: t.goal, sessionId: t.devin.sessionId ?? null, tags: t.devin.tags }))
+    .update(JSON.stringify({ repos: t.repos, goal: t.goal, sessionId: t.devin.sessionId ?? null, tags: t.devin.tags }))
     .digest("hex")
     .slice(0, 16);
 }

@@ -1,7 +1,7 @@
 import { exec } from "node:child_process";
 import type { Check, Target } from "./config.ts";
 import type { DevinMessage, DevinSession } from "./devin/client.ts";
-import { type GitHubApi, type PullRequest, prNumbersForRepo } from "./github/client.ts";
+import { type GitHubApi, type PullRequest, parsePrUrls } from "./github/client.ts";
 import { type LlmApi, MAX_EVIDENCE_CHARS } from "./llm/claude.ts";
 
 export interface CheckResult {
@@ -46,12 +46,13 @@ export async function evaluateGoal(ctx: CheckContext, deps: CheckDeps): Promise<
   const deterministic = checks.filter((c) => c.type !== "llm");
   const llmChecks = checks.filter((c) => c.type === "llm");
 
-  const prCache = new Map<number, Promise<PullRequest | null>>();
-  const getPull = (n: number) => {
-    let p = prCache.get(n);
+  const prCache = new Map<string, Promise<PullRequest | null>>();
+  const getPull: GetPull = (repo, n) => {
+    const key = `${repo.toLowerCase()}#${n}`;
+    let p = prCache.get(key);
     if (!p) {
-      p = deps.github.getPull(ctx.target.repo, n);
-      prCache.set(n, p);
+      p = deps.github.getPull(repo, n);
+      prCache.set(key, p);
     }
     return p;
   };
@@ -78,56 +79,52 @@ export async function evaluateGoal(ctx: CheckContext, deps: CheckDeps): Promise<
   return { met: results.every((r) => r.passed === true), results };
 }
 
-async function runDeterministic(
-  check: Check,
-  ctx: CheckContext,
-  deps: CheckDeps,
-  getPull: (n: number) => Promise<PullRequest | null>,
-): Promise<CheckResult> {
-  const { repo } = ctx.target;
+type GetPull = (repo: string, n: number) => Promise<PullRequest | null>;
+
+/** A PR together with the repository it belongs to. */
+interface RepoPull {
+  repo: string;
+  pr: PullRequest;
+}
+
+async function runDeterministic(check: Check, ctx: CheckContext, deps: CheckDeps, getPull: GetPull): Promise<CheckResult> {
   switch (check.type) {
     case "pr": {
-      const label = `pr: ${check.state}`;
-      const pr = await resolvePr(check.number, ctx, getPull);
-      if (typeof pr === "string") return { label, passed: false, detail: pr };
-      if (check.state === "merged") {
-        return pr.merged
-          ? { label, passed: true, detail: `PR #${pr.number} is merged` }
-          : { label, passed: false, detail: `PR #${pr.number} is ${pr.state}, not merged (${pr.html_url})` };
+      const label = `pr${check.repo ? ` (${check.repo})` : ""}: ${check.state}`;
+      const resolved = await resolvePrs(check.repo, check.number, ctx, getPull);
+      if (typeof resolved === "string") return { label, passed: false, detail: resolved };
+      const bad: string[] = [];
+      const good: string[] = [];
+      for (const { repo, pr } of resolved) {
+        const ref = prRef(repo, pr);
+        if (check.state === "merged") {
+          if (pr.merged) good.push(`${ref} is merged`);
+          else bad.push(`${ref} is ${pr.state}, not merged (${pr.html_url})`);
+        } else if (pr.state === "open" || pr.merged) {
+          good.push(`${ref} is ${pr.merged ? "merged" : "open"}`);
+        } else {
+          bad.push(`${ref} was closed without merging (${pr.html_url})`);
+        }
       }
-      return pr.state === "open" || pr.merged
-        ? { label, passed: true, detail: `PR #${pr.number} is ${pr.merged ? "merged" : "open"}` }
-        : { label, passed: false, detail: `PR #${pr.number} was closed without merging (${pr.html_url})` };
+      return bad.length > 0 ? { label, passed: false, detail: bad.join("; ") } : { label, passed: true, detail: good.join("; ") };
     }
     case "ci": {
-      const label = check.required.length > 0 ? `ci: ${check.required.join(", ")}` : "ci: all checks green";
-      const pr = await resolvePr(check.number, ctx, getPull);
-      if (typeof pr === "string") return { label, passed: false, detail: pr };
-      const runs = await deps.github.listChecks(repo, pr.head.sha);
-      const relevant = check.required.length > 0 ? runs.filter((r) => check.required.includes(r.name)) : runs;
-      const missing = check.required.filter((name) => !runs.some((r) => r.name === name));
-      if (missing.length > 0) {
-        return { label, passed: false, detail: `missing checks on PR #${pr.number}: ${missing.join(", ")}` };
+      const scope = check.repo ? ` (${check.repo})` : "";
+      const label = check.required.length > 0 ? `ci${scope}: ${check.required.join(", ")}` : `ci${scope}: all checks green`;
+      const resolved = await resolvePrs(check.repo, check.number, ctx, getPull);
+      if (typeof resolved === "string") return { label, passed: false, detail: resolved };
+      const bad: string[] = [];
+      const good: string[] = [];
+      for (const { repo, pr } of resolved) {
+        const r = await ciStatus(repo, pr, check.required, deps);
+        (r.passed ? good : bad).push(r.detail);
       }
-      if (relevant.length === 0) return { label, passed: false, detail: `no CI checks reported on PR #${pr.number}` };
-      const pending = relevant.filter((r) => r.status !== "completed");
-      const failed = relevant.filter(
-        (r) => r.status === "completed" && !["success", "neutral", "skipped"].includes(r.conclusion ?? ""),
-      );
-      if (failed.length > 0) {
-        return {
-          label,
-          passed: false,
-          detail: `failing on PR #${pr.number}: ${failed.map((r) => `${r.name} (${r.conclusion})`).join(", ")}`,
-        };
-      }
-      if (pending.length > 0) {
-        return { label, passed: false, detail: `still running on PR #${pr.number}: ${pending.map((r) => r.name).join(", ")}` };
-      }
-      return { label, passed: true, detail: `${relevant.length} check(s) green on PR #${pr.number}` };
+      return bad.length > 0 ? { label, passed: false, detail: bad.join("; ") } : { label, passed: true, detail: good.join("; ") };
     }
     case "file": {
-      const where = `${check.path}${check.ref ? `@${check.ref}` : ""}`;
+      // Config validation guarantees `repo` is set when the target has several repos.
+      const repo = check.repo ?? ctx.target.repos[0]!;
+      const where = `${ctx.target.repos.length > 1 ? `${repo}:` : ""}${check.path}${check.ref ? `@${check.ref}` : ""}`;
       const label = `file: ${where}`;
       const content = await deps.github.getFile(repo, check.path, check.ref);
       if (!check.exists) {
@@ -157,31 +154,90 @@ async function runDeterministic(
   }
 }
 
-/** The PR a check refers to: explicit number, else the newest PR Devin reported for the repo. */
-async function resolvePr(
+async function ciStatus(
+  repo: string,
+  pr: PullRequest,
+  required: string[],
+  deps: CheckDeps,
+): Promise<{ passed: boolean; detail: string }> {
+  const ref = prRef(repo, pr);
+  const runs = await deps.github.listChecks(repo, pr.head.sha);
+  const relevant = required.length > 0 ? runs.filter((r) => required.includes(r.name)) : runs;
+  const missing = required.filter((name) => !runs.some((r) => r.name === name));
+  if (missing.length > 0) return { passed: false, detail: `missing checks on ${ref}: ${missing.join(", ")}` };
+  if (relevant.length === 0) return { passed: false, detail: `no CI checks reported on ${ref}` };
+  const failed = relevant.filter(
+    (r) => r.status === "completed" && !["success", "neutral", "skipped"].includes(r.conclusion ?? ""),
+  );
+  if (failed.length > 0) {
+    return { passed: false, detail: `failing on ${ref}: ${failed.map((r) => `${r.name} (${r.conclusion})`).join(", ")}` };
+  }
+  const pending = relevant.filter((r) => r.status !== "completed");
+  if (pending.length > 0) return { passed: false, detail: `still running on ${ref}: ${pending.map((r) => r.name).join(", ")}` };
+  return { passed: true, detail: `${relevant.length} check(s) green on ${ref}` };
+}
+
+/**
+ * PRs a pr/ci check refers to.
+ * - `number`: that PR (in `repo`, or the target's only repo).
+ * - `repo`: the newest PR the session reported in that repo.
+ * - neither: the newest reported PR in each target repo that has one.
+ * PRs in repositories outside the target are ignored.
+ */
+async function resolvePrs(
+  repo: string | undefined,
   number: number | undefined,
   ctx: CheckContext,
-  getPull: (n: number) => Promise<PullRequest | null>,
-): Promise<PullRequest | string> {
-  let n = number;
-  if (n === undefined) {
-    const urls = ctx.session?.pull_requests.map((p) => p.pr_url) ?? [];
-    const numbers = prNumbersForRepo(ctx.target.repo, urls);
-    if (numbers.length === 0) return `no pull request for ${ctx.target.repo} reported by the Devin session yet`;
-    n = Math.max(...numbers);
+  getPull: GetPull,
+): Promise<RepoPull[] | string> {
+  if (number !== undefined) {
+    const r = repo ?? ctx.target.repos[0]!;
+    const pr = await getPull(r, number);
+    return pr ? [{ repo: r, pr }] : `PR #${number} not found in ${r}`;
   }
-  const pr = await getPull(n);
-  return pr ?? `PR #${n} not found in ${ctx.target.repo}`;
+
+  const repos = repo ? [repo] : ctx.target.repos;
+  const reported = reportedPrNumbers(ctx);
+  const out: RepoPull[] = [];
+  const notFound: string[] = [];
+  for (const r of repos) {
+    const numbers = reported.get(r.toLowerCase()) ?? [];
+    if (numbers.length === 0) continue;
+    const n = Math.max(...numbers);
+    const pr = await getPull(r, n);
+    if (pr) out.push({ repo: r, pr });
+    else notFound.push(`PR #${n} not found in ${r}`);
+  }
+  if (notFound.length > 0) return notFound.join("; ");
+  if (out.length === 0) {
+    return `no pull request for ${repos.join(", ")} reported by the Devin session yet`;
+  }
+  return out;
+}
+
+/** PR numbers reported on the session, keyed by lower-cased `owner/repo`. */
+function reportedPrNumbers(ctx: CheckContext): Map<string, number[]> {
+  const urls = ctx.session?.pull_requests.map((p) => p.pr_url) ?? [];
+  const map = new Map<string, number[]>();
+  for (const { repo, number } of parsePrUrls(urls)) {
+    const key = repo.toLowerCase();
+    map.set(key, [...(map.get(key) ?? []), number]);
+  }
+  return map;
+}
+
+function prRef(repo: string, pr: PullRequest): string {
+  return `${repo}#${pr.number}`;
 }
 
 async function buildEvidence(
   ctx: CheckContext,
   deps: CheckDeps,
-  getPull: (n: number) => Promise<PullRequest | null>,
+  getPull: GetPull,
   results: CheckResult[],
 ): Promise<string> {
   const parts: string[] = [];
-  parts.push(`Repository: ${ctx.target.repo}`);
+  parts.push(`Repositories in scope: ${ctx.target.repos.join(", ")}`);
   if (results.length > 0) {
     parts.push(`Automated checks:\n${results.map((r) => `- [${r.passed ? "PASS" : "FAIL"}] ${r.label}: ${r.detail}`).join("\n")}`);
   }
@@ -192,18 +248,31 @@ async function buildEvidence(
     }
   }
 
-  const pr = await resolvePr(undefined, ctx, getPull);
-  if (typeof pr !== "string") {
-    parts.push(
-      `Pull request #${pr.number} (${pr.merged ? "merged" : pr.state}) ${pr.html_url}\nTitle: ${pr.title}\nBase: ${pr.base.ref}\n\n${pr.body ?? ""}`,
-    );
-    const files = await deps.github.listPullFiles(ctx.target.repo, pr.number);
-    parts.push(
-      `Changed files:\n${files.map((f) => `- ${f.status} ${f.filename} (+${f.additions}/-${f.deletions})`).join("\n")}`,
-    );
-    parts.push(`Diff:\n${files.map((f) => `--- ${f.filename}\n${f.patch ?? "(binary or too large)"}`).join("\n\n")}`);
+  const resolved = await resolvePrs(undefined, undefined, ctx, getPull);
+  if (typeof resolved === "string") {
+    parts.push(`Pull requests: ${resolved}`);
   } else {
-    parts.push(`Pull request: ${pr}`);
+    for (const { repo, pr } of resolved) {
+      parts.push(
+        `Pull request ${prRef(repo, pr)} (${pr.merged ? "merged" : pr.state}) ${pr.html_url}\nTitle: ${pr.title}\nBase: ${pr.base.ref}\n\n${pr.body ?? ""}`,
+      );
+      const files = await deps.github.listPullFiles(repo, pr.number);
+      parts.push(
+        `Changed files in ${prRef(repo, pr)}:\n${files.map((f) => `- ${f.status} ${f.filename} (+${f.additions}/-${f.deletions})`).join("\n")}`,
+      );
+      parts.push(
+        `Diff of ${prRef(repo, pr)}:\n${files.map((f) => `--- ${f.filename}\n${f.patch ?? "(binary or too large)"}`).join("\n\n")}`,
+      );
+    }
+  }
+  const known = new Set(ctx.target.repos.map((r) => r.toLowerCase()));
+  const outside = parsePrUrls(ctx.session?.pull_requests.map((p) => p.pr_url) ?? []).filter(
+    (p) => !known.has(p.repo.toLowerCase()),
+  );
+  if (outside.length > 0) {
+    parts.push(
+      `The session also reported PRs in repositories outside the target's scope (not evaluated): ${outside.map((p) => `${p.repo}#${p.number}`).join(", ")}`,
+    );
   }
 
   const recent = ctx.messages.slice(-20);

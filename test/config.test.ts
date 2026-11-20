@@ -54,3 +54,21 @@ test("rejects missing org id, bad repo, duplicate names and bad regex", () => {
     /regular expression/,
   );
 });
+
+test("repo and repos are merged into a de-duplicated repos list", () => {
+  const cfg = parseConfig(
+    { ...base, targets: [{ name: "a", repo: "o/api", repos: ["o/web", "O/API"], goal: { description: "x" } }] },
+    { DEVIN_ORG_ID: "o" },
+  );
+  assert.deepEqual(cfg.targets[0]!.repos, ["o/api", "o/web"]);
+  assert.throws(() => parseConfig({ ...base, targets: [{ name: "a", goal: { description: "x" } }] }, { DEVIN_ORG_ID: "o" }), /repo/);
+});
+
+test("checks in multi-repo targets must name a known repo when ambiguous", () => {
+  const multi = (checks: unknown[]) =>
+    parseConfig({ ...base, targets: [{ name: "a", repos: ["o/api", "o/web"], goal: { description: "x", checks } }] }, { DEVIN_ORG_ID: "o" });
+  assert.throws(() => multi([{ type: "file", path: "README.md" }]), /set `repo`/);
+  assert.throws(() => multi([{ type: "pr", number: 3 }]), /`number` needs `repo`/);
+  assert.throws(() => multi([{ type: "ci", repo: "o/other" }]), /not in the target's repos/);
+  assert.doesNotThrow(() => multi([{ type: "pr" }, { type: "ci", repo: "o/web" }, { type: "file", repo: "o/api", path: "x" }]));
+});

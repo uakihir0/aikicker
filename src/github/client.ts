@@ -125,12 +125,19 @@ export class GitHubClient implements GitHubApi {
   }
 }
 
-/** Extract PR numbers for `repo` from Devin's reported PR URLs. */
-export function prNumbersForRepo(repo: string, urls: string[]): number[] {
-  const out: number[] = [];
+/** Parse GitHub PR URLs (as reported by Devin) into repository + number, de-duplicated. */
+export function parsePrUrls(urls: string[]): { repo: string; number: number }[] {
+  const seen = new Set<string>();
+  const out: { repo: string; number: number }[] = [];
   for (const url of urls) {
     const m = /github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/.exec(url);
-    if (m && m[1]?.toLowerCase() === repo.toLowerCase()) out.push(Number(m[2]));
+    if (!m) continue;
+    const repo = m[1]!;
+    const number = Number(m[2]);
+    const key = `${repo.toLowerCase()}#${number}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ repo, number });
   }
-  return [...new Set(out)];
+  return out;
 }

@@ -77,7 +77,7 @@ Discord を設定しない場合はログ（GitHub Actions のジョブログと
 
 ## 設定ファイル
 
-完全な例は [examples/aikicker.yaml](examples/aikicker.yaml) にあります。
+実際に使う設定はリポジトリ直下の [aikicker.yaml](aikicker.yaml) です（CLI の既定の読み込み先）。全オプションを使った例は [examples/aikicker.yaml](examples/aikicker.yaml) にあります。
 
 ```yaml
 version: 1
@@ -183,22 +183,29 @@ Devin のセッションは複数のリポジトリで PR を作ることがあ�
 ```sh
 pnpm install
 cp .env.example .env   # 値を記入
-pnpm start validate -c aikicker.yaml          # 設定の検証のみ
-pnpm start run -c aikicker.yaml --dry-run      # 判定だけ行い、Devin/Discord には何も送らない
-pnpm start run -c aikicker.yaml                # 1 回分の監視を実行
-pnpm start run -c aikicker.yaml -t dark-mode   # 特定のターゲットだけ
+pnpm start validate              # aikicker.yaml の検証のみ
+pnpm start run --dry-run         # 判定だけ行い、Devin/Discord には何も送らない
+pnpm start run                   # 1 回分の監視を実行
+pnpm start run -t dark-mode      # 特定のターゲットだけ
 ```
 
 Node.js 24 以上が必要です（TypeScript をビルドせずに Node の型除去機能で直接実行します）。いずれかのターゲットでエラーが起きると終了コード 1 を返します。
 
 ### GitHub Actions で定期実行する
 
-[examples/github-workflow.yml](examples/github-workflow.yml) を、`aikicker.yaml` を置いたリポジトリの `.github/workflows/` にコピーします。
+このリポジトリ自体に設定（[aikicker.yaml](aikicker.yaml)）とワークフロー（[.github/workflows/aikicker.yml](.github/workflows/aikicker.yml)）を置いて運用します。
 
-- 15 分ごとに 1 回実行し、`concurrency` で同時実行を防ぎます
+1. リポジトリの Settings → Secrets and variables → Actions に登録する
+   - Secrets: `DEVIN_API_KEY`、`ANTHROPIC_API_KEY`、`DISCORD_BOT_TOKEN`（Discord を使う場合）、`AIKICKER_GITHUB_TOKEN`（他のリポジトリを監視する場合）
+   - Variables: `DEVIN_ORG_ID`、`AIKICKER_ENABLED=true`
+2. `aikicker.yaml` にターゲットを書いて push する
+
+- `AIKICKER_ENABLED` が `true` でない間は、ジョブは実行されません（secrets を登録する前に cron が失敗し続けないため）
+- 15 分ごとに 1 回実行し、`concurrency` で同時実行を防ぎます。手動実行（workflow_dispatch）では `dry_run` を選べます
 - state（kick 回数、エスカレーション中のスレッド、Discord の既読位置）は `actions/cache` で次の実行に引き継ぎます
 - 結果はジョブサマリーに表で出ます
-- 既定の `GITHUB_TOKEN` はワークフローのあるリポジトリしか読めません。別リポジトリを監視する場合は、読み取り権限を持つ fine-grained PAT か GitHub App のトークンを `AIKICKER_GITHUB_TOKEN` に設定してください
+- 既定の `GITHUB_TOKEN` はこのリポジトリしか読めません。監視対象のリポジトリの PR / Checks / Contents を読める fine-grained PAT か GitHub App のトークンを `AIKICKER_GITHUB_TOKEN` に設定してください
+- このリポジトリを public にすると、設定（監視対象のリポジトリ名など）とジョブサマリー（判定理由）が公開されます
 
 ## 開発
 

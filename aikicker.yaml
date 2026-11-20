@@ -1,0 +1,37 @@
+# aikicker configuration for this repository.
+# All options are documented in README.md and examples/aikicker.yaml.
+version: 1
+
+# The Devin organization ID comes from $DEVIN_ORG_ID (.env locally,
+# the DEVIN_ORG_ID repository variable on GitHub Actions).
+
+llm:
+  model: claude-opus-5-5
+  effort: medium
+
+# Uncomment once the Discord bot is set up (DISCORD_BOT_TOKEN is required then).
+# notify:
+#   discord:
+#     channelId: "000000000000000000"
+#     allowedUserIds: ["000000000000000000"]
+
+defaults:
+  policy:
+    maxKicks: 5
+    kickCooldownMinutes: 30
+    stallMinutes: 60
+    onSessionEnded: escalate
+
+targets:
+  # Replace with a real target and remove `enabled: false`.
+  - name: example
+    enabled: false
+    repos: [your-org/your-repo]
+    goal:
+      description: Describe what "done" means for this session.
+      checks:
+        - type: pr
+          state: merged
+        - type: ci
+    devin:
+      tags: ["aikicker:example"]

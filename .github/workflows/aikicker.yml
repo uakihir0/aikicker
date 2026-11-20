@@ -1,5 +1,6 @@
-# Example: run aikicker every 15 minutes from a repository that holds your
-# aikicker.yaml. Copy to .github/workflows/aikicker.yml in that repository.
+# Run aikicker every 15 minutes against aikicker.yaml in this repository.
+# Opt-in: set the repository variable AIKICKER_ENABLED=true once the secrets
+# below are configured, so the schedule does not fail before that.
 name: aikicker
 
 on:
@@ -23,29 +24,20 @@ permissions:
 
 jobs:
   tick:
+    if: vars.AIKICKER_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
 
-      - name: Check out aikicker
-        uses: actions/checkout@v7
-        with:
-          repository: YOUR_ORG/aikicker # <- where this tool lives
-          ref: main
-          path: .aikicker-tool
-
       - uses: pnpm/action-setup@v6
         with:
-          package_json_file: .aikicker-tool/package.json
           run_install: false
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: pnpm
-          cache-dependency-path: .aikicker-tool/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile --prod
-        working-directory: .aikicker-tool
 
       # State (kick counts, open escalations, Discord cursors) is carried
       # between runs through the Actions cache. Each run saves a new entry;
@@ -58,12 +50,12 @@ jobs:
           restore-keys: aikicker-state-
 
       - name: Run aikicker
-        run: node .aikicker-tool/src/cli.ts run -c aikicker.yaml -s .aikicker/state.json ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: node src/cli.ts run -c aikicker.yaml -s .aikicker/state.json ${{ inputs.dry_run && '--dry-run' || '' }}
         env:
           DEVIN_API_KEY: ${{ secrets.DEVIN_API_KEY }}
           DEVIN_ORG_ID: ${{ vars.DEVIN_ORG_ID }}
-          # The default GITHUB_TOKEN can only read this repository. To watch
-          # other repositories, use a fine-grained PAT or GitHub App token
+          # The default GITHUB_TOKEN can only read this repository. Watching
+          # other repositories needs a fine-grained PAT or GitHub App token
           # with read access to pull requests, checks, and contents.
           GITHUB_TOKEN: ${{ secrets.AIKICKER_GITHUB_TOKEN || github.token }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

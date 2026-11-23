@@ -3,7 +3,7 @@
 クラウドで動く AI Coding Agent を見張って、止まっていたら動かし直し、本当に人間の判断が必要なときだけエスカレーションするツールです。現時点の対応エージェントは **Devin** です（v3 Organization API）。
 
 - リポジトリとゴールを YAML に宣言的に書く
-- 定期実行（GitHub Actions の cron を想定）ごとに、ゴールの達成状況と Devin セッションの状態を確認する
+- 定期実行（ローカルの `watch` コマンド、または GitHub Actions の cron）ごとに、ゴールの達成状況と Devin セッションの状態を確認する
 - 未達のまま止まっていれば Devin にメッセージを送って再開させる（kick）
 - Devin が質問して待っている場合は、LLM（[OpenCode Go](https://opencode.ai/docs/go/)）が「人間が答える必要があるか」を判定する。不要なら LLM が返答して進めさせ、必要なら Discord にエスカレーションする
 - Discord のスレッドに人間が書いた返信は、次の実行で Devin に転送される
@@ -11,13 +11,13 @@
 ## 仕組み
 
 ```
-cron (GitHub Actions) ──▶ aikicker run
+watch (ローカル) / cron ──▶ 1 回分の監視 (tick)
                             │
                             ├─ 1. セッション特定 (sessionId 固定 or タグで最新を検索)
                             ├─ 2. エスカレーション中なら Discord スレッドの返信を回収 → Devin へ転送
                             ├─ 3. ゴール判定 (pr / ci / file / command → 全部通ったら llm)
                             ├─ 4. 判断 (下表)
-                            └─ 5. state を保存 (actions/cache で次の実行に引き継ぐ)
+                            └─ 5. state を保存 (.aikicker/state.json)
 ```
 
 ゴール未達のときの判断:
@@ -44,7 +44,7 @@ cron (GitHub Actions) ──▶ aikicker run
 
 ## Discord での返信の流れ
 
-常駐プロセスを置かずに cron だけで双方向のやり取りができるよう、**Bot トークンで REST API をポーリング**する方式にしています（Gateway 接続や Interactions エンドポイントは不要）。
+短い間隔で起動する cron でも常駐の `watch` でも同じように動くよう、**Bot トークンで REST API をポーリング**する方式にしています（Gateway 接続や Interactions エンドポイントは不要）。
 
 1. エスカレーションのたびに、設定したチャンネルに投稿し、その投稿からスレッドを作る
 2. 次回以降の実行で、そのスレッドの新しいメッセージを読む
@@ -60,7 +60,7 @@ cron (GitHub Actions) ──▶ aikicker run
 | `!resume` | 再開する（エスカレーションを閉じ、kick 回数をリセット） |
 | `!done` | ゴール達成扱いにして監視を終える |
 
-返信が Devin に届くまでの遅延は cron の間隔（例: 15 分）です。急ぎの場合は Devin の画面で直接答えても構いません。その場合はセッションの状態変化を検知してエスカレーションが自動で閉じます。
+返信が Devin に届くまでの遅延は実行間隔（既定 15 分）です。急ぎの場合は Devin の画面で直接答えても構いません。その場合はセッションの状態変化を検知してエスカレーションが自動で閉じます。
 
 Discord を設定しない場合はログ（GitHub Actions のジョブログとジョブサマリー）に出力するだけになります。
 
@@ -210,7 +210,24 @@ pnpm start run -t dark-mode      # 特定のターゲットだけ
 
 Node.js 24 以上が必要です（TypeScript をビルドせずに Node の型除去機能で直接実行します）。いずれかのターゲットでエラーが起きると終了コード 1 を返します。
 
-### GitHub Actions で定期実行する
+### ローカルで定期実行する（watch）
+
+```sh
+pnpm watch                  # 今すぐ 1 回実行し、以後 15 分ごとに実行（Ctrl-C で停止）
+pnpm watch -i 30m           # 間隔を変える（90s / 15m / 1h / 1h30m など。最短 1m）
+pnpm watch --dry-run        # 判定だけを定期的に行う
+pnpm watch 2>&1 | tee -a .aikicker/watch.log   # ログをファイルにも残す
+```
+
+- 間隔は各 tick の開始時刻から数えます。tick が間隔より長くかかったときは、終わり次第すぐ次を実行します
+- `aikicker.yaml` は tick のたびに読み直すので、ターゲットの追加やゴールの変更は再起動なしで反映されます。設定に誤りがあるとその tick はエラーをログに出してスキップし、次の tick でまた読み直します。`.env` は起動時にしか読まないので、認証情報を変えたら再起動してください
+- Ctrl-C（SIGINT / SIGTERM）を受けると、実行中の tick を最後まで終えて state を保存してから止まります。もう一度押すと即座に終了します
+- Mac がスリープしていた間に予定時刻を過ぎた場合は、復帰後すぐに次の tick を実行します
+- `watch` と `run` は state ファイルのロック（`.aikicker/state.json.lock`）を取るので、同じ state に対して 2 つ同時には動きません。`watch` 中に `run` を実行するとエラーで止まります。異常終了で残ったロックは、次の起動時に自動で引き継ぎます
+
+### GitHub Actions で定期実行する（任意）
+
+ローカルで動かさずに GitHub Actions で回すこともできます。ローカルの `watch` と同時に使うと state が別々になり、同じセッションに二重に kick してしまうので、どちらか一方にしてください。
 
 このリポジトリ自体に設定（[aikicker.yaml](aikicker.yaml)）とワークフロー（[.github/workflows/aikicker.yml](.github/workflows/aikicker.yml)）を置いて運用します。
 

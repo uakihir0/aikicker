@@ -10,17 +10,20 @@ import { OpenCodeGoLlm } from "./llm/opencode.ts";
 import { DiscordNotifier } from "./notify/discord.ts";
 import { LogNotifier, type Notifier } from "./notify/notifier.ts";
 import { loadState, saveState } from "./state.ts";
+import { acquireLock, formatDuration, LockError, localTimestamp, parseInterval, watchLoop } from "./watch.ts";
 
 const USAGE = `aikicker — keep cloud AI coding agents moving toward their goals
 
 Usage:
   aikicker run [options]       Run one monitoring tick over all targets
+  aikicker watch [options]     Run a tick now and then periodically, until Ctrl-C
   aikicker validate [options]  Validate the config file and exit
 
 Options:
   -c, --config <path>   Config file (default: aikicker.yaml)
   -s, --state <path>    State file (default: .aikicker/state.json)
   -t, --target <name>   Only process this target (repeatable)
+  -i, --interval <d>    watch: time between ticks, e.g. 90s, 15m, 1h (default: 15m)
       --dry-run         Evaluate and decide, but do not message Devin, Discord, or save state
   -h, --help            Show this help
 
@@ -33,7 +36,7 @@ Environment:
 `;
 
 function log(msg: string): void {
-  process.stderr.write(`${new Date().toISOString()} ${msg}\n`);
+  process.stderr.write(`${localTimestamp()} ${msg}\n`);
 }
 
 async function main(argv: string[]): Promise<number> {
@@ -44,6 +47,7 @@ async function main(argv: string[]): Promise<number> {
       config: { type: "string", short: "c", default: "aikicker.yaml" },
       state: { type: "string", short: "s", default: ".aikicker/state.json" },
       target: { type: "string", short: "t", multiple: true },
+      interval: { type: "string", short: "i", default: "15m" },
       "dry-run": { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
     },
@@ -55,25 +59,60 @@ async function main(argv: string[]): Promise<number> {
     return values.help ? 0 : 2;
   }
 
-  const config = await loadConfig(values.config);
-
   if (command === "validate") {
+    const config = await loadConfig(values.config);
     process.stdout.write(`OK: ${config.targets.length} target(s): ${config.targets.map((t) => t.name).join(", ")}\n`);
     return 0;
   }
-  if (command !== "run") {
+  if (command !== "run" && command !== "watch") {
     process.stderr.write(`Unknown command: ${command}\n\n${USAGE}`);
     return 2;
   }
 
-  const unknown = (values.target ?? []).filter((n) => !config.targets.some((t) => t.name === n));
+  const opts: TickOptions = {
+    configPath: values.config,
+    statePath: values.state,
+    only: values.target,
+    dryRun: values["dry-run"],
+  };
+  const intervalMs = command === "watch" ? parseIntervalOption(values.interval) : 0;
+
+  // Fail fast on config / credential problems before taking the lock.
+  await prepare(opts);
+  const release = await acquireLock(`${values.state}.lock`);
+  try {
+    if (command === "run") {
+      const outcomes = await tick(opts);
+      await writeStepSummary(outcomes, opts.dryRun);
+      return outcomes.some((o) => o.action === "error") ? 1 : 0;
+    }
+    return await watch(opts, intervalMs);
+  } finally {
+    await release();
+  }
+}
+
+interface TickOptions {
+  configPath: string;
+  statePath: string;
+  only: string[] | undefined;
+  dryRun: boolean;
+}
+
+/** Load the config and build API clients. Throws ConfigError on problems. */
+async function prepare(opts: TickOptions) {
+  const config = await loadConfig(opts.configPath);
+  const unknown = (opts.only ?? []).filter((n) => !config.targets.some((t) => t.name === n));
   if (unknown.length > 0) throw new ConfigError(`Unknown target(s): ${unknown.join(", ")}`);
 
   const env = process.env;
-  const devinKey = requireEnv("DEVIN_API_KEY");
   const deps = {
-    devin: new DevinClient({ baseUrl: config.devin.baseUrl, orgId: config.devin.orgId, apiKey: devinKey }),
-    github: new GitHubClient({ token: env.GITHUB_TOKEN ?? env.GH_TOKEN }),
+    devin: new DevinClient({
+      baseUrl: config.devin.baseUrl,
+      orgId: config.devin.orgId,
+      apiKey: requireEnv("DEVIN_API_KEY"),
+    }),
+    github: new GitHubClient({ token: env.GITHUB_TOKEN || env.GH_TOKEN || undefined }),
     llm: new OpenCodeGoLlm({
       apiKey: env.OPENCODE_API_KEY || undefined,
       model: config.llm.model,
@@ -85,20 +124,72 @@ async function main(argv: string[]): Promise<number> {
     runCommand: shellRunner,
     log,
   };
-
-  const dryRun = values["dry-run"];
-  const state = await loadState(values.state);
-  const outcomes = await runOnce(config, state, deps, { dryRun, only: values.target });
-  if (!dryRun) await saveState(values.state, state);
-
-  await writeStepSummary(outcomes, dryRun);
-  return outcomes.some((o) => o.action === "error") ? 1 : 0;
+  return { config, deps };
 }
+
+/** One monitoring tick: (re)load config and state, process targets, save state. */
+async function tick(opts: TickOptions): Promise<TargetOutcome[]> {
+  const { config, deps } = await prepare(opts);
+  const state = await loadState(opts.statePath);
+  const outcomes = await runOnce(config, state, deps, { dryRun: opts.dryRun, only: opts.only });
+  if (!opts.dryRun) await saveState(opts.statePath, state);
+  return outcomes;
+}
+
+async function watch(opts: TickOptions, intervalMs: number): Promise<number> {
+  const controller = new AbortController();
+  const onSignal = (sig: NodeJS.Signals) => {
+    if (controller.signal.aborted) {
+      log(`${sig} again: exiting immediately`);
+      process.exit(130);
+    }
+    log(`${sig} received: stopping after the current tick (press again to force)`);
+    controller.abort();
+  };
+  process.on("SIGINT", onSignal);
+  process.on("SIGTERM", onSignal);
+
+  log(`watching ${opts.configPath} every ${formatDuration(intervalMs)}${opts.dryRun ? " (dry-run)" : ""}`);
+  let n = 0;
+  try {
+    await watchLoop({
+      intervalMs,
+      signal: controller.signal,
+      log,
+      tick: async () => {
+        n += 1;
+        log(`--- tick #${n} ---`);
+        const outcomes = await tick(opts); // config is re-read on every tick
+        const errors = outcomes.filter((o) => o.action === "error").length;
+        log(`tick #${n} done: ${outcomes.length} target(s)${errors ? `, ${errors} error(s)` : ""}`);
+      },
+    });
+  } finally {
+    process.off("SIGINT", onSignal);
+    process.off("SIGTERM", onSignal);
+  }
+  log("stopped");
+  return 0;
+}
+
+function parseIntervalOption(text: string): number {
+  let ms: number;
+  try {
+    ms = parseInterval(text);
+  } catch (err) {
+    throw new ConfigError((err as Error).message);
+  }
+  if (ms < 60_000) throw new ConfigError(`--interval must be at least 1m (got ${text})`);
+  return ms;
+}
+
+let warnedOpenThreads = false;
 
 function buildNotifier(config: Config): Notifier {
   const discord = config.notify.discord;
   if (!discord) return new LogNotifier(log);
-  if (discord.allowedUserIds.length === 0) {
+  if (discord.allowedUserIds.length === 0 && !warnedOpenThreads) {
+    warnedOpenThreads = true;
     log("WARNING: notify.discord.allowedUserIds is empty; anyone who can post in the escalation threads can instruct Devin.");
   }
   return new DiscordNotifier({
@@ -145,7 +236,7 @@ main(process.argv.slice(2)).then(
     process.exitCode = code;
   },
   (err: unknown) => {
-    if (err instanceof ConfigError) {
+    if (err instanceof ConfigError || err instanceof LockError) {
       process.stderr.write(`${err.message}\n`);
       process.exitCode = 2;
     } else {

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { execFileSync } from "node:child_process";
 import { appendFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { shellRunner } from "./checks.ts";
@@ -31,6 +32,7 @@ Environment:
   DEVIN_API_KEY         Devin service user key (cog_...)          [required for run]
   DEVIN_ORG_ID          Devin organization ID (if not in config)
   GITHUB_TOKEN          GitHub token with read access to target repositories
+                        (falls back to \`gh auth token\` when unset)
   OPENCODE_API_KEY      OpenCode Go API key (used for llm checks and triage)
   DISCORD_BOT_TOKEN     Discord bot token (when notify.discord is configured)
 `;
@@ -112,7 +114,7 @@ async function prepare(opts: TickOptions) {
       orgId: config.devin.orgId,
       apiKey: requireEnv("DEVIN_API_KEY"),
     }),
-    github: new GitHubClient({ token: env.GITHUB_TOKEN || env.GH_TOKEN || undefined }),
+    github: new GitHubClient({ token: githubToken() }),
     llm: new OpenCodeGoLlm({
       apiKey: env.OPENCODE_API_KEY || undefined,
       model: config.llm.model,
@@ -181,6 +183,25 @@ function parseIntervalOption(text: string): number {
   }
   if (ms < 60_000) throw new ConfigError(`--interval must be at least 1m (got ${text})`);
   return ms;
+}
+
+let ghTokenCache: { token: string | undefined } | undefined;
+
+/** $GITHUB_TOKEN / $GH_TOKEN, else the token of a logged-in GitHub CLI (`gh auth token`). */
+function githubToken(): string | undefined {
+  const fromEnv = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
+  if (fromEnv) return fromEnv;
+  if (!ghTokenCache) {
+    let token: string | undefined;
+    try {
+      token = execFileSync("gh", ["auth", "token"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || undefined;
+    } catch {
+      token = undefined;
+    }
+    ghTokenCache = { token };
+    log(token ? "GITHUB_TOKEN is not set; using the GitHub CLI token (gh auth token)" : "WARNING: no GitHub token; only public repositories can be read (60 requests/hour)");
+  }
+  return ghTokenCache.token;
 }
 
 let warnedOpenThreads = false;

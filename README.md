@@ -191,7 +191,7 @@ llm:
 | --- | --- |
 | `DEVIN_API_KEY` | Devin の service user のキー（`cog_...`）。セッションの参照・メッセージ送信・作成に使う |
 | `DEVIN_ORG_ID` | Devin の組織 ID（設定ファイルに書く場合は不要） |
-| `GITHUB_TOKEN` | 対象リポジトリの PR / Checks / Contents の読み取り |
+| `GITHUB_TOKEN` | 対象リポジトリの PR / Checks / Contents の読み取り。未設定なら GitHub CLI のトークン（`gh auth token`）を使う |
 | `OPENCODE_API_KEY` | OpenCode Go の API キー。`llm` チェックと `waiting_for_user` の判定に使う（LLM を呼ぶときだけ必要） |
 | `DISCORD_BOT_TOKEN` | `notify.discord` を設定した場合 |
 

@@ -250,3 +250,17 @@ test("PR progress since the last kick resets the kick count", async () => {
   assert.equal(s.state.targets.t1!.kicks, 1);
   assert.ok(s.logs.some((l) => /resetting the kick count/.test(l)));
 });
+
+test("every kick, including triage kicks, carries the complete-the-project mandate", async () => {
+  const s = setup({ policy: { kickCooldownMinutes: 0 } });
+  s.devin.current!.status_detail = "finished";
+  await s.tick();
+  s.devin.current!.status_detail = "waiting_for_user";
+  await s.tick();
+  assert.equal(s.devin.sent.length, 2);
+  for (const { message } of s.devin.sent) {
+    assert.match(message, /The objective is to fully achieve the goal above — not just the current step or PR\./);
+    assert.match(message, /Do not end your turn after a step to wait for a reminder/);
+  }
+  assert.match(s.devin.sent[1]!.message, /^\[aikicker\] Go ahead\./);
+});

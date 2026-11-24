@@ -74,7 +74,7 @@ test("a session suspended for inactivity with remaining work is woken up with th
   assert.equal(o!.action, "kick");
   assert.equal(devin.sent.length, 1);
   assert.match(devin.sent[0]!.message, /The type checker is still to be implemented\./);
-  assert.match(devin.sent[0]!.message, /continue with the remaining work from your original instructions/);
+  assert.match(devin.sent[0]!.message, /complete the entire project described in your original instructions — not just the current step/);
   assert.equal(Object.keys(state.targets.sai!.verdicts).length, 1);
 });
 

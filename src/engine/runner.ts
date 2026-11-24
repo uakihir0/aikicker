@@ -211,7 +211,14 @@ async function processTarget(
         await escalate(target, ts, session, triage.reason, triage.question_for_human || triage.reason, deps, dry, now);
         return out("escalate", triage.reason, session, goal.results);
       }
-      const msg = `${KICK_PREFIX} ${triage.message_to_agent}\n\nAcceptance checks:\n${formatResults(goal.results)}`;
+      const msg = [
+        `${KICK_PREFIX} ${triage.message_to_agent.trim()}`,
+        "",
+        "Status of the completion checks:",
+        formatResults(goal.results),
+        "",
+        completionMandate(target),
+      ].join("\n");
       await kick(session, msg, ts, deps, dry, now);
       return out("kick", `${decision.reason}; no human needed: ${triage.reason}`, session, goal.results);
     }
@@ -377,10 +384,22 @@ export function buildKickMessage(target: Target, results: CheckResult[], reason:
     "Status of the completion checks:",
     formatResults(results),
     "",
-    goal
-      ? "Please keep working until every check passes. Do not wait for confirmation on anything within the goal; use your best judgment."
-      : "Please continue with the remaining work from your original instructions until everything is done. Do not wait for confirmation; use your best judgment.",
-    "If you are truly blocked on something only a human can provide (credentials, access, a product decision), say so explicitly and explain exactly what you need.",
+    completionMandate(target),
+  ].join("\n");
+}
+
+/**
+ * Appended to every kick: the objective is finishing the whole project, not
+ * the next step, so the agent should not stop and wait between steps.
+ */
+export function completionMandate(target: Target): string {
+  const objective = target.goal.description
+    ? "The objective is to fully achieve the goal above"
+    : "The objective of this session is to complete the entire project described in your original instructions";
+  return [
+    `${objective} — not just the current step or PR.`,
+    "Keep going through all of the remaining work (next PRs, next phases or cohorts, fixes for failing checks) one after another, without stopping between steps. Do not end your turn after a step to wait for a reminder or for confirmation; use your best judgment on anything within the task.",
+    "Only stop when the whole project is complete and nothing is left, or when you are truly blocked on something only a human can provide (credentials, access, a product decision) — in that case say so explicitly and explain exactly what you need.",
   ].join("\n");
 }
 

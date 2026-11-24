@@ -26,16 +26,23 @@ defaults:
     stallMinutes: 60
     onSessionEnded: escalate
 
+# Devin's API does not expose the "pinned" flag of the web app, so the
+# pinned sessions to watch are listed here by session ID.
+# With no `goal`, completion is judged from the session conversation
+# (`session` check): done when Devin says it finished and nothing is left.
 targets:
-  # Replace with a real target and remove `enabled: false`.
-  - name: example
-    enabled: false
-    repos: [your-org/your-repo]
-    goal:
-      description: Describe what "done" means for this session.
-      checks:
-        - type: pr
-          state: merged
-        - type: ci
-    devin:
-      tags: ["aikicker:example"]
+  - name: svai
+    repo: uakihir0/svai
+    devin: { sessionId: 7a346cad221040b5bfcad76a76f37342 } # Complete the svai project
+
+  - name: apkrun
+    repo: uakihir0/apkrun
+    devin: { sessionId: 79f87ec7a078481881bb64541e17d8e0 } # Complete apkrun to Spec
+
+  - name: sai
+    repo: uakihir0/sai
+    devin: { sessionId: 202770c8da924776a27280955a21dd05 } # sai言語の仕様実装完成
+
+  - name: ovelo
+    repo: uakihir0/ovelo
+    devin: { sessionId: 9d4e79b361fc4a419a76a8cd6216f824 } # Complete ovelo implementation

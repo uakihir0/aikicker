@@ -56,6 +56,9 @@ export async function runOnce(config: Config, state: State, deps: RunnerDeps, op
     tstate.lastCheckedAt = new Date(nowOf(deps)).toISOString();
     tstate.lastSummary = `${outcome.action}: ${outcome.reason}`;
     deps.log(`[${target.name}] ${opts.dryRun ? "(dry-run) " : ""}${outcome.action}: ${outcome.reason}`);
+    for (const c of outcome.checks) {
+      deps.log(`[${target.name}]   ${c.passed === null ? "SKIP" : c.passed ? "PASS" : "FAIL"} ${c.label}: ${c.detail}`);
+    }
     outcomes.push(outcome);
   }
   return outcomes;

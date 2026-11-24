@@ -210,3 +210,43 @@ test("errors in one target are reported, not thrown", async () => {
   assert.equal(o!.action, "error");
   assert.match(o!.reason, /Devin API down/);
 });
+
+test("a session that answered the last kick and stopped again is kicked without waiting for the cooldown", async () => {
+  const s = setup();
+  s.devin.current!.status_detail = "finished";
+  await s.tick();
+  assert.equal(s.devin.sent.length, 1);
+
+  // Devin replied 2 minutes after the kick, then stopped again.
+  s.advance(5 * MIN);
+  s.devin.messages = [{ event_id: "d1", source: "devin", message: "Merged #1. Continuing next turn.", created_at: sec(s.now - 3 * MIN) }];
+  const [o] = await s.tick();
+  assert.equal(o!.action, "kick");
+  assert.equal(s.devin.sent.length, 2);
+});
+
+test("no reply since the last kick keeps the cooldown", async () => {
+  const s = setup();
+  s.devin.current!.status_detail = "finished";
+  s.devin.messages = [{ event_id: "d0", source: "devin", message: "old", created_at: sec(NOW - 60 * MIN) }];
+  await s.tick();
+  s.advance(5 * MIN);
+  const [o] = await s.tick();
+  assert.equal(o!.action, "wait");
+  assert.match(o!.reason, /cooldown/);
+});
+
+test("PR progress since the last kick resets the kick count", async () => {
+  const s = setup({ policy: { maxKicks: 2, kickCooldownMinutes: 0 } });
+  s.devin.current!.status_detail = "finished";
+  await s.tick();
+  await s.tick();
+  assert.equal(s.state.targets.t1!.kicks, 2);
+
+  // Without progress the next tick escalates; with a merged PR it kicks again.
+  s.devin.current!.pull_requests = [{ pr_url: "https://github.com/acme/app/pull/1", pr_state: "merged" }];
+  const [o] = await s.tick();
+  assert.equal(o!.action, "kick");
+  assert.equal(s.state.targets.t1!.kicks, 1);
+  assert.ok(s.logs.some((l) => /resetting the kick count/.test(l)));
+});

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { type CheckDeps, type CheckResult, conversationId, evaluateGoal, formatResults, type GoalResult } from "../checks.ts";
 import type { Config, Target } from "../config.ts";
-import type { DevinApi, DevinSession } from "../devin/client.ts";
+import { type DevinApi, type DevinMessage, type DevinSession, toEpochMs } from "../devin/client.ts";
 import type { LlmApi } from "../llm/llm.ts";
 import type { HumanReply, Notifier } from "../notify/notifier.ts";
 import { emptyTargetState, type State, type TargetState } from "../state.ts";
@@ -156,12 +156,24 @@ async function processTarget(
     .sort()
     .at(-1);
 
+  // Progress since our last kick (a PR opened, merged or closed) means Devin is not stuck:
+  // the kick budget is for kicks *without* progress.
+  const prSig = session ? prSignature(session) : undefined;
+  if (ts.kicks > 0 && ts.prSignatureAtKick !== undefined && prSig !== ts.prSignatureAtKick) {
+    deps.log(`[${target.name}] pull requests changed since the last kick; resetting the kick count (${ts.kicks})`);
+    ts.kicks = 0;
+    ts.prSignatureAtKick = prSig;
+  }
+  // The cooldown keeps us from piling kicks onto a session that has not picked up the last
+  // one yet. Once Devin has answered the last kick, the next kick need not wait.
+  const answered = sharedLastKick !== undefined && devinRepliedSince(messages, Date.parse(sharedLastKick));
+
   // 4. Decide and act.
   const decision = decide({
     goalMet: goal.met,
     session,
     lastActivityMs: session ? lastActivity(session, messages) : null,
-    state: { ...ts, lastKickAt: sharedLastKick },
+    state: { ...ts, lastKickAt: answered ? undefined : sharedLastKick },
     policy: target.policy,
     sessionPinned: Boolean(target.devin.sessionId),
     now,
@@ -336,6 +348,24 @@ async function kick(
   await deps.devin.sendMessage(session.session_id, message);
   ts.kicks += 1;
   ts.lastKickAt = new Date(now).toISOString();
+  ts.prSignatureAtKick = prSignature(session);
+}
+
+/** Fingerprint of the session's PRs and their states. */
+export function prSignature(session: DevinSession): string {
+  return createHash("sha256")
+    .update(
+      session.pull_requests
+        .map((p) => `${p.pr_url}=${p.pr_state ?? ""}`)
+        .sort()
+        .join("\n"),
+    )
+    .digest("hex")
+    .slice(0, 16);
+}
+
+function devinRepliedSince(messages: DevinMessage[], sinceMs: number): boolean {
+  return messages.some((m) => m.source === "devin" && toEpochMs(m.created_at) > sinceMs);
 }
 
 export function buildKickMessage(target: Target, results: CheckResult[], reason: string): string {

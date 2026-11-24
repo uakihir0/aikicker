@@ -26,6 +26,8 @@ const TargetStateSchema = z.object({
   /** Kicks sent to `sessionId`. Reset when the session changes. */
   kicks: z.number().int().nonnegative().default(0),
   lastKickAt: z.string().optional(),
+  /** Fingerprint of the session's PRs when we last kicked; a change counts as progress. */
+  prSignatureAtKick: z.string().optional(),
   /** Sessions created by aikicker for this target. */
   sessionsCreated: z.number().int().nonnegative().default(0),
   escalation: EscalationSchema.optional(),

@@ -66,12 +66,25 @@ const LlmCheck = z.object({
   criterion: z.string().optional(),
 });
 
+/**
+ * The LLM reads the session conversation and decides whether the agent has
+ * finished the task with nothing left to do. Default when no checks are given.
+ */
+const SessionCheck = z.object({
+  type: z.literal("session"),
+  /** Extra completion criterion on top of the session's own instructions. */
+  criterion: z.string().optional(),
+  /** Number of most recent messages given to the LLM (the first instruction is always included). */
+  recentMessages: z.number().int().positive().default(30),
+});
+
 export const CheckSchema = z.discriminatedUnion("type", [
   PrCheck,
   CiCheck,
   FileCheck,
   CommandCheck,
   LlmCheck,
+  SessionCheck,
 ]);
 export type Check = z.infer<typeof CheckSchema>;
 
@@ -124,10 +137,14 @@ export const TargetSchema = z.object({
    * repositories; PRs are tracked per repository.
    */
   repos: z.array(RepoName).min(1).optional(),
-  goal: z.object({
-    description: z.string().min(1),
-    checks: z.array(CheckSchema).default([]),
-  }),
+  goal: z
+    .object({
+      /** What "done" means. Optional: the session's own instructions define the task by default. */
+      description: z.string().min(1).optional(),
+      /** Defaults to a single `session` check. */
+      checks: z.array(CheckSchema).default([]),
+    })
+    .default({ checks: [] }),
   devin: DevinTargetSchema.default({}),
   policy: PolicyOverrideSchema.default({}),
   /** Set to false to skip this target without removing it. */
@@ -231,7 +248,12 @@ export function parseConfig(raw: unknown, env: NodeJS.ProcessEnv = process.env):
     policy: { ...basePolicy, ...stripUndefined(t.policy) },
     devin: { ...t.devin, tags: t.devin.tags ?? [`aikicker:${t.name}`] },
   }));
-  for (const t of targets) validateCheckRepos(t);
+  for (const t of targets) {
+    validateCheckRepos(t);
+    if (t.policy.onSessionEnded === "create" && !t.goal.description && !t.devin.prompt) {
+      throw new ConfigError(`Target ${t.name}: onSessionEnded: create needs goal.description or devin.prompt`);
+    }
+  }
 
   const { defaults: _defaults, ...rest } = cfg;
   return { ...rest, devin: { ...cfg.devin, orgId }, targets };
@@ -266,7 +288,7 @@ function validateCheckRepos(t: Target): void {
   const known = new Set(t.repos.map((r) => r.toLowerCase()));
   t.goal.checks.forEach((c, i) => {
     const where = `Target ${t.name}, goal.checks[${i}] (${c.type})`;
-    if (c.type === "command" || c.type === "llm") return;
+    if (c.type === "command" || c.type === "llm" || c.type === "session") return;
     if (c.repo !== undefined && !known.has(c.repo.toLowerCase())) {
       throw new ConfigError(`${where}: repo ${c.repo} is not in the target's repos (${t.repos.join(", ")})`);
     }

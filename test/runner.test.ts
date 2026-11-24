@@ -44,7 +44,7 @@ test("finished-but-unmet session is kicked, then cooldown, then kicked again", a
   let [o] = await s.tick();
   assert.equal(o!.action, "kick");
   assert.equal(s.devin.sent.length, 1);
-  assert.match(s.devin.sent[0]!.message, /^\[aikicker\] The goal of this task is not met yet/);
+  assert.match(s.devin.sent[0]!.message, /^\[aikicker\] The task is not complete yet/);
   assert.match(s.devin.sent[0]!.message, /\[FAIL\] pr: merged/);
   assert.equal(s.state.targets.t1!.kicks, 1);
 

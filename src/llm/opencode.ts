@@ -7,6 +7,9 @@ import {
   JUDGE_SYSTEM,
   judgePrompt,
   type LlmApi,
+  SESSION_SYSTEM,
+  type SessionJudgeInput,
+  sessionPrompt,
   type Triage,
   TRIAGE_SYSTEM,
   type TriageInput,
@@ -53,6 +56,10 @@ export class OpenCodeGoLlm implements LlmApi {
 
   judgeGoal(input: GoalJudgeInput): Promise<GoalVerdict> {
     return this.ask("goal_verdict", JUDGE_SYSTEM, judgePrompt(input), GoalVerdictSchema, input.conversationId);
+  }
+
+  judgeSession(input: SessionJudgeInput): Promise<GoalVerdict> {
+    return this.ask("session_verdict", SESSION_SYSTEM, sessionPrompt(input), GoalVerdictSchema, input.conversationId);
   }
 
   triageWaiting(input: TriageInput): Promise<Triage> {

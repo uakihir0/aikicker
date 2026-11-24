@@ -34,6 +34,15 @@ test("merges default policy with target overrides", () => {
   assert.equal(cfg.targets[0]!.policy.stallMinutes, 10);
 });
 
+test("goal is optional, but create needs a description or prompt", () => {
+  const env = { DEVIN_ORG_ID: "o" };
+  assert.doesNotThrow(() => parseConfig({ ...base, targets: [{ name: "a", repo: "o/r" }] }, env));
+  assert.throws(
+    () => parseConfig({ ...base, targets: [{ name: "a", repo: "o/r", policy: { onSessionEnded: "create" } }] }, env),
+    /needs goal.description or devin.prompt/,
+  );
+});
+
 test("rejects missing org id, bad repo, duplicate names and bad regex", () => {
   assert.throws(() => parseConfig(base, {}), ConfigError);
   assert.throws(

@@ -113,7 +113,25 @@ async function processTarget(
   if (forwarded) return out("forward", "forwarded a human reply to Devin", session);
 
   // 3. Evaluate the goal.
-  const goal: GoalResult = await evaluateGoal({ target, session, messages }, deps);
+  // Only verdicts used in this evaluation are kept, so the cache stays small.
+  const used: TargetState["verdicts"] = {};
+  const goal: GoalResult = await evaluateGoal(
+    { target, session, messages },
+    {
+      ...deps,
+      verdictCache: {
+        get: (k) => {
+          const v = ts.verdicts[k];
+          if (v) used[k] = v;
+          return v;
+        },
+        set: (k, v) => {
+          used[k] = v;
+        },
+      },
+    },
+  );
+  if (!dry) ts.verdicts = used;
 
   if (ts.escalation && !goal.met) {
     return out("wait", `waiting for a human: ${ts.escalation.reason}`, session, goal.results);
@@ -318,16 +336,17 @@ async function kick(
 }
 
 export function buildKickMessage(target: Target, results: CheckResult[], reason: string): string {
+  const goal = target.goal.description?.trim();
   return [
-    `${KICK_PREFIX} The goal of this task is not met yet (${reason}).`,
+    `${KICK_PREFIX} The task is not complete yet (${reason}).`,
     "",
-    "Goal:",
-    target.goal.description.trim(),
-    "",
-    "Acceptance checks:",
+    ...(goal ? ["Goal:", goal, ""] : []),
+    "Status of the completion checks:",
     formatResults(results),
     "",
-    "Please keep working until every check passes. Do not wait for confirmation on anything within the goal; use your best judgment.",
+    goal
+      ? "Please keep working until every check passes. Do not wait for confirmation on anything within the goal; use your best judgment."
+      : "Please continue with the remaining work from your original instructions until everything is done. Do not wait for confirmation; use your best judgment.",
     "If you are truly blocked on something only a human can provide (credentials, access, a product decision), say so explicitly and explain exactly what you need.",
   ].join("\n");
 }
@@ -337,7 +356,8 @@ export function buildCreatePrompt(target: Target, results: CheckResult[]): strin
     `Repositories: ${target.repos.join(", ")}`,
     "",
     "Goal:",
-    target.goal.description.trim(),
+    // Config validation requires a description (or devin.prompt) when sessions may be created.
+    (target.goal.description ?? "").trim(),
     "",
     "The task is complete only when all of these acceptance checks pass:",
     formatResults(results),

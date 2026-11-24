@@ -91,10 +91,15 @@ test("llm check is skipped until deterministic checks pass, then judged", async 
   assert.match(llm.judgeCalls[0]!.evidence, /export const dark/);
 });
 
-test("no checks configured means the goal description is judged by the LLM", async () => {
+test("no checks configured means the session conversation is judged", async () => {
   const llm = new FakeLlm();
-  const target = makeTarget({ goal: { description: "Write docs" } });
-  const res = await evaluateGoal({ target, session: null, messages: [] }, checkDeps(undefined, llm));
+  llm.sessionVerdict = { met: true, reason: "all done" };
+  const target = makeTarget({ goal: {} });
+  const res = await evaluateGoal(
+    { target, session: session({ status_detail: "finished" }), messages: [{ event_id: "1", source: "devin", message: "Done!", created_at: 1 }] },
+    checkDeps(undefined, llm),
+  );
   assert.equal(res.met, true);
-  assert.equal(llm.judgeCalls[0]!.criterion, "Write docs");
+  assert.equal(llm.sessionCalls.length, 1);
+  assert.equal(llm.judgeCalls.length, 0);
 });

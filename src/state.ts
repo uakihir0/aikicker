@@ -35,6 +35,8 @@ const TargetStateSchema = z.object({
   doneAt: z.string().optional(),
   /** Fingerprint of the target definition `doneAt` refers to; a changed goal re-arms the target. */
   goalHash: z.string().optional(),
+  /** LLM verdicts by input hash, reused while the input is unchanged. */
+  verdicts: z.record(z.string(), z.object({ met: z.boolean(), reason: z.string() })).default({}),
   lastCheckedAt: z.string().optional(),
   lastSummary: z.string().optional(),
 });

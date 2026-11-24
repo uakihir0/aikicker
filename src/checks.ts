@@ -1,8 +1,9 @@
 import { exec } from "node:child_process";
+import { createHash } from "node:crypto";
 import type { Check, Target } from "./config.ts";
 import type { DevinMessage, DevinSession } from "./devin/client.ts";
 import { type GitHubApi, type PullRequest, parsePrUrls } from "./github/client.ts";
-import { type LlmApi, MAX_EVIDENCE_CHARS } from "./llm/llm.ts";
+import { type GoalVerdict, type LlmApi, MAX_EVIDENCE_CHARS } from "./llm/llm.ts";
 
 export interface CheckResult {
   label: string;
@@ -27,6 +28,27 @@ export interface CheckDeps {
   github: GitHubApi;
   llm: LlmApi;
   runCommand: CommandRunner;
+  /** Reuses LLM verdicts while their input is unchanged (e.g. no new session messages). */
+  verdictCache?: VerdictCache;
+}
+
+export interface VerdictCache {
+  get(key: string): GoalVerdict | undefined;
+  set(key: string, verdict: GoalVerdict): void;
+}
+
+/** Ask the LLM, or reuse the cached verdict for identical input. */
+async function cachedVerdict(
+  deps: CheckDeps,
+  input: unknown,
+  ask: () => Promise<GoalVerdict>,
+): Promise<{ verdict: GoalVerdict; cached: boolean }> {
+  const key = createHash("sha256").update(JSON.stringify(input)).digest("hex").slice(0, 24);
+  const hit = deps.verdictCache?.get(key);
+  if (hit) return { verdict: hit, cached: true };
+  const verdict = await ask();
+  deps.verdictCache?.set(key, verdict);
+  return { verdict, cached: false };
 }
 
 export interface CheckContext {
@@ -37,14 +59,16 @@ export interface CheckContext {
 }
 
 /**
- * Evaluate a target's goal. Deterministic checks run first; LLM checks run
- * only if all of them pass. With no checks configured, the goal description
- * itself is judged by the LLM.
+ * Evaluate a target's goal. Deterministic checks run first; LLM checks
+ * (`llm`, `session`) run only if all of them pass. With no checks
+ * configured, a single `session` check judges the session conversation.
  */
 export async function evaluateGoal(ctx: CheckContext, deps: CheckDeps): Promise<GoalResult> {
-  const checks: Check[] = ctx.target.goal.checks.length > 0 ? ctx.target.goal.checks : [{ type: "llm" }];
-  const deterministic = checks.filter((c) => c.type !== "llm");
-  const llmChecks = checks.filter((c) => c.type === "llm");
+  const checks: Check[] =
+    ctx.target.goal.checks.length > 0 ? ctx.target.goal.checks : [{ type: "session", recentMessages: 30 }];
+  const isLlm = (c: Check) => c.type === "llm" || c.type === "session";
+  const deterministic = checks.filter((c) => !isLlm(c));
+  const llmChecks = checks.filter(isLlm);
 
   const prCache = new Map<string, Promise<PullRequest | null>>();
   const getPull: GetPull = (repo, n) => {
@@ -64,24 +88,89 @@ export async function evaluateGoal(ctx: CheckContext, deps: CheckDeps): Promise<
 
   const allPassed = results.every((r) => r.passed === true);
   for (const check of llmChecks) {
+    if (check.type === "session") {
+      const label = check.criterion ? `session: ${oneLine(check.criterion, 70)}` : "session: Devin finished with nothing left to do";
+      if (!allPassed) {
+        results.push({ label, passed: null, detail: "skipped until the other checks pass" });
+        continue;
+      }
+      results.push(await runSessionCheck(check, label, ctx, deps));
+      continue;
+    }
     if (check.type !== "llm") continue;
-    const criterion = check.criterion ?? ctx.target.goal.description;
+    const criterion = check.criterion ?? ctx.target.goal.description ?? "The task given in the session is complete.";
     const label = `llm: ${oneLine(criterion, 80)}`;
     if (!allPassed) {
       results.push({ label, passed: null, detail: "skipped until the other checks pass" });
       continue;
     }
     const evidence = await buildEvidence(ctx, deps, getPull, results);
-    const verdict = await deps.llm.judgeGoal({
-      goal: ctx.target.goal.description,
+    const input = {
+      goal: ctx.target.goal.description ?? "The task given in the session's initial instructions.",
       criterion,
       evidence,
       conversationId: conversationId(ctx, "judge"),
-    });
-    results.push({ label, passed: verdict.met, detail: verdict.reason });
+    };
+    const { verdict, cached } = await cachedVerdict(deps, ["llm", input], () => deps.llm.judgeGoal(input));
+    results.push({ label, passed: verdict.met, detail: `${verdict.reason}${cached ? " (cached)" : ""}` });
   }
 
   return { met: results.every((r) => r.passed === true), results };
+}
+
+/** Statuses in which the agent is still busy; judging its conversation then is pointless. */
+const BUSY = new Set(["new", "claimed", "resuming"]);
+
+async function runSessionCheck(
+  check: Extract<Check, { type: "session" }>,
+  label: string,
+  ctx: CheckContext,
+  deps: CheckDeps,
+): Promise<CheckResult> {
+  const s = ctx.session;
+  if (!s) return { label, passed: false, detail: "no Devin session" };
+  if (BUSY.has(s.status) || (s.status === "running" && (s.status_detail ?? "working") === "working")) {
+    return { label, passed: null, detail: "Devin is still working; judged once it stops" };
+  }
+  if (ctx.messages.length === 0) return { label, passed: false, detail: "the session has no messages yet" };
+
+  const input = {
+    goal: ctx.target.goal.description,
+    criterion: check.criterion,
+    status: `${s.status}/${s.status_detail ?? "-"}`,
+    transcript: formatTranscript(ctx.messages, check.recentMessages),
+    conversationId: conversationId(ctx, "session"),
+  };
+  // The status is left out of the cache key: suspension after inactivity alone does not change the verdict.
+  const { verdict, cached } = await cachedVerdict(
+    deps,
+    ["session", { ...input, status: undefined }],
+    () => deps.llm.judgeSession(input),
+  );
+  return { label, passed: verdict.met, detail: `${verdict.reason}${cached ? " (cached)" : ""}` };
+}
+
+/** First instruction plus the most recent messages, labeled and time-stamped. */
+export function formatTranscript(messages: DevinMessage[], recent: number): string {
+  const fmt = (m: DevinMessage) => {
+    const who =
+      m.source === "devin" ? "Devin" : m.message.startsWith("[aikicker]") ? "aikicker" : (m.username ?? "User");
+    const at = new Date((m.created_at > 1e12 ? m.created_at : m.created_at * 1000)).toISOString();
+    return `--- ${who} @ ${at}\n${m.message}`;
+  };
+  const firstUser = messages.findIndex((m) => m.source !== "devin");
+  const tailStart = Math.max(0, messages.length - recent);
+  const parts: string[] = [];
+  if (firstUser !== -1 && firstUser < tailStart) {
+    parts.push("[initial instructions]", fmt(messages[firstUser]!));
+    const omitted = tailStart - firstUser - 1;
+    if (omitted > 0) parts.push(`[${omitted} message(s) omitted]`);
+  }
+  parts.push(...messages.slice(tailStart).map(fmt));
+  const text = parts.join("\n\n");
+  return text.length <= MAX_EVIDENCE_CHARS
+    ? text
+    : `[transcript truncated to the last ${MAX_EVIDENCE_CHARS} characters]\n${text.slice(-MAX_EVIDENCE_CHARS)}`;
 }
 
 type GetPull = (repo: string, n: number) => Promise<PullRequest | null>;
@@ -155,7 +244,8 @@ async function runDeterministic(check: Check, ctx: CheckContext, deps: CheckDeps
         : { label, passed: false, detail: `exited with ${res.exitCode}${tail ? `:\n${tail}` : ""}` };
     }
     case "llm":
-      throw new Error("unreachable: llm checks are evaluated separately");
+    case "session":
+      throw new Error("unreachable: LLM checks are evaluated separately");
   }
 }
 

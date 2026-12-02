@@ -19,30 +19,38 @@ llm:
 #     channelId: "000000000000000000"
 #     allowedUserIds: ["000000000000000000"]
 
+# These projects have no finish line: after the features, there is always
+# performance, correctness, tests and docs to improve. keepAlive makes sure
+# no session ever rests:
+#   - a stopped session is always woken (also when a user put it to sleep)
+#   - "done" never ends watching; the session is told to keep improving
+#   - questions for a human do not stop the session: Devin proceeds on its
+#     best assumption or defers the item (humans are only notified in the log)
+# Archived sessions are never woken: archive a session in Devin to retire it.
 defaults:
   policy:
-    maxKicks: 5
-    kickCooldownMinutes: 30
-    stallMinutes: 60
+    keepAlive: true
+    kickCooldownMinutes: 15  # only while Devin has not answered the last kick
+    stallMinutes: 60         # "working" with no activity this long counts as stalled
     onSessionEnded: escalate
 
-# Devin's API does not expose the "pinned" flag of the web app, so the
-# pinned sessions to watch are listed here by session ID.
-# With no `goal`, completion is judged from the session conversation
-# (`session` check): done when Devin says it finished and nothing is left.
+# Sessions to keep running, by session ID (Devin's API does not expose the
+# web app's "pinned" flag). No `goal`: the `session` check reads the
+# conversation and its list of remaining work goes into each kick.
 targets:
   - name: svai
     repo: uakihir0/svai
     devin: { sessionId: 7a346cad221040b5bfcad76a76f37342 } # Complete the svai project
 
-  - name: apkrun
-    repo: uakihir0/apkrun
-    devin: { sessionId: 79f87ec7a078481881bb64541e17d8e0 } # Complete apkrun to Spec
+  # Three sessions work on ovelo in parallel.
+  - name: ovelo1
+    repos: [uakihir0/ovelo]
+    devin: { sessionId: df64eb39b106448e8d008e85b3ca9dee } # ovelo1
 
-  - name: sai
-    repo: uakihir0/sai
-    devin: { sessionId: 202770c8da924776a27280955a21dd05 } # sai言語の仕様実装完成
+  - name: ovelo2
+    repos: [uakihir0/ovelo, uakihir0/apkrun]
+    devin: { sessionId: 79f87ec7a078481881bb64541e17d8e0 } # ovelo2 (formerly "Complete apkrun to Spec")
 
-  - name: ovelo
-    repo: uakihir0/ovelo
-    devin: { sessionId: 9d4e79b361fc4a419a76a8cd6216f824 } # Complete ovelo implementation
+  - name: ovelo3
+    repos: [uakihir0/ovelo, uakihir0/sai]
+    devin: { sessionId: 7a6c267525b045bb8c57b30ba327b0fc } # ovelo3

@@ -84,11 +84,16 @@ async function processTarget(
   if (!target.enabled) return out("skip", "target disabled", null);
 
   const hash = targetHash(target);
-  if (ts.doneAt) {
-    if (ts.goalHash === hash) return out("skip", `goal already met at ${ts.doneAt}`, null);
-    // The goal definition changed: re-arm the target.
+  const rearm = (why: string) => {
+    deps.log(`[${target.name}] ${why}; watching again`);
     ts.doneAt = undefined;
+    ts.doneBy = undefined;
     ts.goalHash = undefined;
+  };
+  if (ts.doneAt) {
+    if (ts.goalHash !== hash) rearm("the goal definition changed");
+    else if (ts.doneBy === "human") return out("skip", `marked done by a human at ${ts.doneAt}`, null);
+    else if (target.policy.keepAlive) rearm("keepAlive is on");
   }
 
   // 1. Resolve the session.
@@ -100,7 +105,16 @@ async function processTarget(
     ts.kicks = 0;
     ts.lastKickAt = undefined;
   }
+  // Archived sessions are retired by a human: never wake them, not even with keepAlive.
+  if (session?.is_archived) return out("skip", "session is archived", session);
   const messages = session ? await deps.devin.listMessages(session.session_id) : [];
+
+  // A goal-met target comes back when the session moves on (new instructions or new work).
+  if (ts.doneAt) {
+    const doneMs = Date.parse(ts.doneAt);
+    if (messages.some((m) => toEpochMs(m.created_at) > doneMs)) rearm("new session activity since the goal was met");
+    else return out("skip", `goal already met at ${ts.doneAt}`, session);
+  }
 
   // 2. Escalation in progress: process human replies first.
   let forwarded = false;
@@ -184,6 +198,7 @@ async function processTarget(
       if (!dry) {
         if (ts.escalation) await closeEscalation(ts, deps, dry, "✅ Goal met. Closing this escalation.");
         ts.doneAt = new Date(now).toISOString();
+        ts.doneBy = "goal";
         ts.goalHash = hash;
         await deps.notifier.announce(`✅ aikicker: goal met for \`${target.name}\` (${target.repos.join(", ")})${session ? ` — <${session.url}>` : ""}`);
       }
@@ -195,7 +210,10 @@ async function processTarget(
 
     case "kick": {
       if (!session) throw new Error("unreachable: kick without session");
-      await kick(session, buildKickMessage(target, goal.results, decision.reason), ts, deps, dry, now);
+      const message = decision.afterGoal
+        ? buildKeepGoingMessage(target, goal.results, decision.reason)
+        : buildKickMessage(target, goal.results, decision.reason);
+      await kick(session, message, ts, deps, dry, now);
       return out("kick", decision.reason, session, goal.results);
     }
 
@@ -207,6 +225,26 @@ async function processTarget(
         transcript: messages.slice(-TRANSCRIPT_FOR_TRIAGE).map((m) => ({ source: m.source, message: m.message })),
         conversationId: conversationId({ target, session }, "triage"),
       });
+      if (triage.needs_human && target.policy.keepAlive) {
+        // Never let the session rest: Devin proceeds on its best assumption; humans are told.
+        const question = triage.question_for_human || triage.reason;
+        const msg = [
+          `${KICK_PREFIX} No human is available to answer right now: ${question}`,
+          "Do not wait for an answer. Make the most reasonable assumption and continue, or — if no assumption is safe — record this item as deferred (with what you need from a human) and move on to the rest of the remaining work.",
+          "",
+          "Status of the completion checks:",
+          formatResults(goal.results),
+          "",
+          completionMandate(target),
+        ].join("\n");
+        await kick(session, msg, ts, deps, dry, now);
+        if (!dry) {
+          await deps.notifier.announce(
+            `ℹ️ aikicker: \`${target.name}\` asked for a human (${question}); keepAlive told Devin to proceed on its best assumption — <${session.url}>`,
+          );
+        }
+        return out("kick", `${decision.reason}; needs a human (${triage.reason}), but keepAlive: told Devin to proceed`, session, goal.results);
+      }
       if (triage.needs_human) {
         await escalate(target, ts, session, triage.reason, triage.question_for_human || triage.reason, deps, dry, now);
         return out("escalate", triage.reason, session, goal.results);
@@ -282,6 +320,7 @@ async function handleEscalation(
       return "open";
     } else if (command === "!done") {
       ts.doneAt = new Date(now).toISOString();
+      ts.doneBy = "human";
       ts.goalHash = hash;
       ts.paused = false;
       await closeEscalation(ts, deps, dry, "✅ Marked as done. aikicker stops watching this target.");
@@ -388,11 +427,31 @@ export function buildKickMessage(target: Target, results: CheckResult[], reason:
   ].join("\n");
 }
 
+/** Kick for keepAlive targets whose completion checks already pass. */
+export function buildKeepGoingMessage(target: Target, results: CheckResult[], reason: string): string {
+  return [
+    `${KICK_PREFIX} Keep going — this session should not rest (${reason}).`,
+    "",
+    "Status of the completion checks:",
+    formatResults(results),
+    "",
+    "Even if you believe the work is complete, do not stop: re-verify the whole project against your original instructions (and the goal, if any), close any gap, deferred item or unmerged PR you find, then pick the next most valuable improvement — performance, correctness, edge cases, tests, robustness, documentation — and keep landing them one after another.",
+    completionMandate(target),
+  ].join("\n");
+}
+
 /**
  * Appended to every kick: the objective is finishing the whole project, not
  * the next step, so the agent should not stop and wait between steps.
  */
 export function completionMandate(target: Target): string {
+  if (target.policy.keepAlive) {
+    return [
+      "This project has no finish line: carry everything in your original instructions through, and once the planned features are done, keep improving the project — performance, correctness, edge cases, tests, robustness and documentation. Never treat the current step or PR as the end.",
+      "Keep going through all of the remaining work one item after another, without stopping between steps. Do not end your turn to wait for a reminder, a review or confirmation; use your best judgment.",
+      "Do not stop at all: if something can only be provided by a human (credentials, access, a product decision), record it as deferred with exactly what is needed, work around it if you safely can, and continue with everything else.",
+    ].join("\n");
+  }
   const objective = target.goal.description
     ? "The objective is to fully achieve the goal above"
     : "The objective of this session is to complete the entire project described in your original instructions";

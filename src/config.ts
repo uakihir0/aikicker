@@ -97,6 +97,7 @@ const POLICY_DEFAULTS = {
   stallMinutes: 60,
   onSessionEnded: "escalate",
   maxSessions: 3,
+  keepAlive: false,
 } as const;
 
 /** Policy fields without defaults, so that partial overrides can be layered. */
@@ -111,6 +112,12 @@ const PolicyOverrideSchema = z.object({
   onSessionEnded: z.enum(["escalate", "create"]).optional(),
   /** Upper bound on sessions aikicker creates for one target (with onSessionEnded: create). */
   maxSessions: z.number().int().nonnegative().optional(),
+  /**
+   * Never let the session rest: wake it even after the goal is met or when a
+   * user put it to sleep, keep kicking past maxKicks, and when a human seems
+   * needed tell Devin to proceed on its best assumption (humans are only notified).
+   */
+  keepAlive: z.boolean().optional(),
 });
 type PolicyOverride = z.infer<typeof PolicyOverrideSchema>;
 export type Policy = { [K in keyof PolicyOverride]-?: Exclude<PolicyOverride[K], undefined> };

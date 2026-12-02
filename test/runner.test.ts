@@ -264,3 +264,83 @@ test("every kick, including triage kicks, carries the complete-the-project manda
   }
   assert.match(s.devin.sent[1]!.message, /^\[aikicker\] Go ahead\./);
 });
+
+test("a goal-met target is watched again when the session has new messages", async () => {
+  const s = setup();
+  s.github.pulls.set(1, pull(1, { merged: true, state: "closed" }));
+  await s.tick();
+  assert.ok(s.state.targets.t1!.doneAt);
+
+  let [o] = await s.tick();
+  assert.equal(o!.action, "skip");
+
+  s.advance(10 * MIN);
+  s.devin.messages = [{ event_id: "u2", source: "user", message: "Next: add dark mode too", created_at: sec(s.now) }];
+  s.github.pulls.set(1, pull(1)); // new work, goal no longer met
+  s.devin.current!.status_detail = "finished";
+  [o] = await s.tick();
+  assert.equal(o!.action, "kick");
+  assert.ok(s.logs.some((l) => /new session activity since the goal was met; watching again/.test(l)));
+});
+
+test("!done by a human stays done even with new session activity", async () => {
+  const s = setup();
+  s.devin.current!.status_detail = "waiting_for_approval";
+  await s.tick();
+  s.notifier.replies = [{ id: "5", authorId: "u1", authorName: "alice", content: "!done" }];
+  await s.tick();
+  s.devin.messages = [{ event_id: "d9", source: "devin", message: "more", created_at: sec(s.now + 60_000) }];
+  const [o] = await s.tick();
+  assert.equal(o!.action, "skip");
+  assert.match(o!.reason, /marked done by a human/);
+});
+
+test("archived sessions are never woken", async () => {
+  const s = setup({ policy: { keepAlive: true } });
+  s.devin.current!.status = "suspended";
+  s.devin.current!.status_detail = "user_request";
+  s.devin.current!.is_archived = true;
+  const [o] = await s.tick();
+  assert.equal(o!.action, "skip");
+  assert.equal(s.devin.sent.length, 0);
+});
+
+test("keepAlive wakes sessions a user put to sleep", async () => {
+  const s = setup({ policy: { keepAlive: true } });
+  s.devin.current!.status = "suspended";
+  s.devin.current!.status_detail = "user_request";
+  const [o] = await s.tick();
+  assert.equal(o!.action, "kick");
+  assert.match(s.devin.sent[0]!.message, /Do not stop at all/);
+});
+
+test("keepAlive keeps a goal-met session going when it stops, and never marks it done", async () => {
+  const s = setup({ policy: { keepAlive: true } });
+  s.github.pulls.set(1, pull(1, { merged: true, state: "closed" }));
+  let [o] = await s.tick(); // working
+  assert.equal(o!.action, "wait");
+  s.devin.current!.status_detail = "finished";
+  [o] = await s.tick();
+  assert.equal(o!.action, "kick");
+  assert.match(s.devin.sent[0]!.message, /^\[aikicker\] Keep going — this session should not rest/);
+  assert.match(s.devin.sent[0]!.message, /re-verify the whole project against your original instructions/);
+  assert.equal(s.state.targets.t1!.doneAt, undefined);
+  assert.equal(s.notifier.announcements.length, 0);
+});
+
+test("keepAlive tells Devin to proceed instead of escalating, and ignores maxKicks", async () => {
+  const s = setup({ policy: { keepAlive: true, maxKicks: 1, kickCooldownMinutes: 0 } });
+  s.devin.current!.status_detail = "waiting_for_user";
+  s.llm.triage = { needs_human: true, reason: "needs a product decision", question_for_human: "Which theme?", message_to_agent: "" };
+  let [o] = await s.tick();
+  assert.equal(o!.action, "kick");
+  assert.match(s.devin.sent[0]!.message, /No human is available to answer right now: Which theme\?/);
+  assert.match(s.devin.sent[0]!.message, /record this item as deferred/);
+  assert.equal(s.notifier.opened.length, 0);
+  assert.equal(s.notifier.announcements.length, 1);
+
+  s.devin.current!.status_detail = "finished";
+  [o] = await s.tick(); // kicks (1) >= maxKicks (1), still kicks
+  assert.equal(o!.action, "kick");
+  assert.equal(s.devin.sent.length, 2);
+});

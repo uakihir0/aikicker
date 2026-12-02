@@ -6,7 +6,8 @@ import type { TargetState } from "../state.ts";
 export type Decision =
   | { kind: "done"; reason: string }
   | { kind: "wait"; reason: string }
-  | { kind: "kick"; reason: string }
+  /** `afterGoal`: the goal checks pass, but keepAlive wants the session to keep going. */
+  | { kind: "kick"; reason: string; afterGoal?: boolean }
   /** Agent is waiting for user input: ask the LLM whether a human is really needed. */
   | { kind: "triage"; reason: string }
   | { kind: "escalate"; reason: string; question: string }
@@ -37,7 +38,17 @@ const RESUMABLE_SUSPENSIONS = new Set(["inactivity", "error"]);
 export function decide(input: DecideInput): Decision {
   const { session, state, policy, now } = input;
 
-  if (input.goalMet) return { kind: "done", reason: "goal met" };
+  if (input.goalMet) {
+    if (!policy.keepAlive) return { kind: "done", reason: "goal met" };
+    if (session && isResting(session)) {
+      return withLimits(input, {
+        kind: "kick",
+        reason: `the completion checks pass, but keepAlive: the session stopped (${session.status}/${session.status_detail ?? "-"})`,
+        afterGoal: true,
+      });
+    }
+    return { kind: "wait", reason: "the completion checks pass; keepAlive keeps watching" };
+  }
 
   if (!session) {
     return sessionGone(input, "no Devin session found for this target");
@@ -56,6 +67,7 @@ export function decide(input: DecideInput): Decision {
 
     case "suspended":
       if (detail === "user_request") {
+        if (policy.keepAlive) return kickOrHold(input, "session was put to sleep by a user, but keepAlive is on");
         return { kind: "wait", reason: "session was put to sleep by a user; leaving it alone" };
       }
       if (RESUMABLE_SUSPENSIONS.has(detail) || detail === "") {
@@ -118,7 +130,7 @@ function kickOrHold(input: DecideInput, reason: string): Decision {
 /** Apply kick limits and cooldown to a kick/triage decision. */
 function withLimits(input: DecideInput, d: Decision & { kind: "kick" | "triage" }): Decision {
   const { state, policy, now } = input;
-  if (state.kicks >= policy.maxKicks) {
+  if (state.kicks >= policy.maxKicks && !policy.keepAlive) {
     return {
       kind: "escalate",
       reason: `${d.reason}; already kicked ${state.kicks} time(s) without reaching the goal (maxKicks=${policy.maxKicks})`,
@@ -132,6 +144,14 @@ function withLimits(input: DecideInput, d: Decision & { kind: "kick" | "triage" 
     }
   }
   return d;
+}
+
+/** Stopped in a way a message can resume (not working, not ended, not blocked on billing/approval). */
+function isResting(s: DevinSession): boolean {
+  const detail = s.status_detail ?? "";
+  if (s.status === "running") return detail === "finished" || detail === "waiting_for_user";
+  if (s.status === "suspended") return detail === "" || detail === "user_request" || RESUMABLE_SUSPENSIONS.has(detail);
+  return false;
 }
 
 /** Newest activity timestamp for a session, epoch ms. */

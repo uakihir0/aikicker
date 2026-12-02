@@ -35,6 +35,8 @@ const TargetStateSchema = z.object({
   paused: z.boolean().default(false),
   /** Marked done by a human (`!done`) or because the goal was met. */
   doneAt: z.string().optional(),
+  /** Who decided `doneAt`: the goal checks (re-armed by new session activity) or a human (`!done`, sticky). */
+  doneBy: z.enum(["goal", "human"]).optional(),
   /** Fingerprint of the target definition `doneAt` refers to; a changed goal re-arms the target. */
   goalHash: z.string().optional(),
   /** LLM verdicts by input hash, reused while the input is unchanged. */

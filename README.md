@@ -243,6 +243,21 @@ Node.js 24 以上が必要です（TypeScript をビルドせずに Node の型�
 
 ### ローカルで定期実行する（watch）
 
+よく使う操作は `Makefile` にまとめてあります（`make help` で一覧）。
+
+```sh
+make start      # バックグラウンドで監視を開始（5 分ごと、ログは .aikicker/watch.log）
+make status     # 動いているかと直近のログ
+make logs       # ログを追いかける
+make stop       # 止める（実行中の tick を終えてから）
+make restart    # 再起動（コードや .env を変えたとき）
+make run        # 今すぐ 1 回だけ実行
+make dry-run    # 判定だけ（Devin には送らない）
+make start INTERVAL=10m   # 間隔を変える
+```
+
+`make` を使わない場合は次のとおりです。
+
 ```sh
 pnpm watch                  # 今すぐ 1 回実行し、以後 15 分ごとに実行（Ctrl-C で停止）
 pnpm watch -i 30m           # 間隔を変える（90s / 15m / 1h / 1h30m など。最短 1m）

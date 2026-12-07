@@ -17,15 +17,15 @@ struct TargetForm: View {
             Section {
                 SessionPicker(sessionId: $target.devin.sessionId.orEmpty)
                 TokenListEditor(title: "タグ", tokens: $target.devin.tags.orEmpty, placeholder: "aikicker:\(target.name)")
-                LabeledContent("作成時のプロンプト") {
+                LabeledContent("作成時の指示") {
                     TextEditor(text: $target.devin.prompt.orEmpty).frame(minHeight: 50)
                 }
                 TextField("Playbook ID", text: $target.devin.playbookId.orEmpty)
                 TextField("ACU の上限", text: $target.devin.maxAcuLimit.asText)
             } header: {
-                Text("Devin セッション")
+                Text("セッション")
             } footer: {
-                Text("セッション ID を書くとそのセッションに固定します。空ならタグ（既定は aikicker:\(target.name.isEmpty ? "<名前>" : target.name)）が付いた最新のセッションを使います。")
+                Text("ID が空なら、タグが付いた最新のセッションを監視します")
             }
 
             Section {
@@ -36,7 +36,7 @@ struct TargetForm: View {
             } header: {
                 Text("ゴール")
             } footer: {
-                Text("チェックがなければ、セッションのやり取りを LLM が読んで「完了していて残作業がないか」を判定します。")
+                Text("チェックがなければ、やり取りから LLM が完了を判定します")
             }
 
             Section("ポリシー") {
@@ -56,7 +56,7 @@ struct SessionPicker: View {
     var body: some View {
         LabeledContent("セッション ID") {
             HStack {
-                TextField("", text: $sessionId, prompt: Text("固定しない"))
+                TextField("", text: $sessionId, prompt: Text("タグで探す"))
                     .font(.body.monospaced())
                 Menu {
                     if model.sessions.isEmpty {
@@ -66,7 +66,7 @@ struct SessionPicker: View {
                         Button("\(s.title ?? s.sessionId) — \(s.status)") { sessionId = s.sessionId }
                     }
                     Divider()
-                    Button("一覧を更新") { Task { await model.refreshSessions() } }
+                    Button("更新") { Task { await model.refreshSessions() } }
                 } label: {
                     Image(systemName: "list.bullet")
                 }
@@ -103,12 +103,12 @@ struct ChecksEditor: View {
 
     static func title(_ t: CheckType) -> String {
         switch t {
-        case .pr: "pr — PR の状態"
-        case .ci: "ci — PR の CI"
-        case .file: "file — リポジトリのファイル"
-        case .command: "command — シェルコマンド"
-        case .llm: "llm — 受け入れ条件を LLM が判定"
-        case .session: "session — やり取りから完了を判定"
+        case .pr: "PR"
+        case .ci: "CI"
+        case .file: "ファイル"
+        case .command: "コマンド"
+        case .llm: "LLM 判定"
+        case .session: "完了判定"
         }
     }
 }
@@ -133,27 +133,27 @@ struct CheckRow: View {
                     Text("マージ済み").tag(PRState.merged)
                     Text("オープン").tag(PRState.open)
                 }
-                TextField("PR 番号（任意）", text: $check.number.asText)
+                TextField("PR 番号", text: $check.number.asText)
             case .ci:
                 repoPicker
-                TextField("PR 番号（任意）", text: $check.number.asText)
-                TokenListEditor(title: "必須のチェック名", tokens: $check.required, placeholder: "空なら全部")
+                TextField("PR 番号", text: $check.number.asText)
+                TokenListEditor(title: "必須チェック", tokens: $check.required, placeholder: "空ならすべて")
             case .file:
                 repoPicker
                 TextField("パス", text: $check.path)
-                TextField("ref（任意）", text: $check.ref.orEmpty)
-                TextField("含む文字列（任意）", text: $check.contains.orEmpty)
-                TextField("正規表現（任意）", text: $check.matches.orEmpty)
-                Toggle("ファイルが存在すること", isOn: $check.exists)
+                TextField("ref", text: $check.ref.orEmpty)
+                TextField("含む文字列", text: $check.contains.orEmpty)
+                TextField("正規表現", text: $check.matches.orEmpty)
+                Toggle("存在する", isOn: $check.exists)
             case .command:
                 TextField("コマンド", text: $check.run).font(.body.monospaced())
-                TextField("作業ディレクトリ（任意）", text: $check.cwd.orEmpty)
+                TextField("作業ディレクトリ", text: $check.cwd.orEmpty)
                 Stepper("タイムアウト \(check.timeoutSeconds) 秒", value: $check.timeoutSeconds, in: 5...3600, step: 5)
             case .llm:
-                TextField("受け入れ条件（空ならゴール）", text: $check.criterion.orEmpty, axis: .vertical)
+                TextField("条件", text: $check.criterion.orEmpty, prompt: Text("空ならゴール"), axis: .vertical)
             case .session:
-                TextField("追加の完了条件（任意）", text: $check.criterion.orEmpty, axis: .vertical)
-                Stepper("直近 \(check.recentMessages) 件のメッセージを読む", value: $check.recentMessages, in: 5...200, step: 5)
+                TextField("追加の条件", text: $check.criterion.orEmpty, axis: .vertical)
+                Stepper("直近 \(check.recentMessages) 件を読む", value: $check.recentMessages, in: 5...200, step: 5)
             }
         }
         .padding(.vertical, 4)
@@ -161,7 +161,7 @@ struct CheckRow: View {
 
     private var repoPicker: some View {
         Picker("リポジトリ", selection: $check.repo.orEmpty) {
-            Text(repos.count > 1 ? "すべて（PR があるもの）" : "ターゲットのリポジトリ").tag("")
+            Text("すべて").tag("")
             ForEach(repos, id: \.self) { Text($0).tag($0) }
         }
     }

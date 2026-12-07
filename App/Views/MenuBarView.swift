@@ -32,7 +32,7 @@ struct MenuBarView: View {
                     .padding(.vertical, 6)
                     .glassEffect(.regular, in: .rect(cornerRadius: 10))
                 }
-                if model.rows.isEmpty { Text("まだターゲットがありません").font(.callout).foregroundStyle(.secondary) }
+                if model.rows.isEmpty { Text("セッションなし").font(.callout).foregroundStyle(.secondary) }
             }
             GlassEffectContainer(spacing: 8) {
                 HStack(spacing: 8) {
@@ -49,7 +49,7 @@ struct MenuBarView: View {
             }
             Divider()
             HStack {
-                Button("ウインドウを開く") {
+                Button("開く") {
                     openWindow(id: "main")
                     NSApp.activate()
                 }

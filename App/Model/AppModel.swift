@@ -124,9 +124,9 @@ final class AppModel {
 
     static func secretProblems(_ c: AikickerConfig, _ s: [String: String]) -> [String] {
         var out: [String] = []
-        if s[SecretKey.devinApiKey.rawValue].nonEmpty == nil { out.append("Devin API キー（DEVIN_API_KEY）が未設定です") }
+        if s[SecretKey.devinApiKey.rawValue].nonEmpty == nil { out.append("Devin API キーが未設定です") }
         if c.notify.discord != nil && s[SecretKey.discordBotToken.rawValue].nonEmpty == nil {
-            out.append("Discord 通知を使うには Discord Bot トークン（DISCORD_BOT_TOKEN）が必要です")
+            out.append("Discord Bot トークンが未設定です")
         }
         return out
     }
@@ -166,7 +166,7 @@ final class AppModel {
             do {
                 savedConfig = try SettingsIO.decodeConfig(yaml: text)
             } catch {
-                banner = Banner(text: "設定ファイルを読み込めませんでした: \(error.localizedDescription)", isError: true)
+                banner = Banner(text: "設定を読み込めません: \(error.localizedDescription)", isError: true)
             }
         }
         config = savedConfig
@@ -178,7 +178,7 @@ final class AppModel {
         do {
             state = try EngineState.load(from: AppPaths.state)
         } catch {
-            banner = Banner(text: "状態ファイルが壊れているため初期化しました: \(error.localizedDescription)", isError: true)
+            banner = Banner(text: "状態を読み込めないため初期化しました", isError: true)
         }
     }
 
@@ -194,7 +194,7 @@ final class AppModel {
             hasConfigFile = true
             githubTokenCache = nil
             let problems = savedProblems
-            banner = Banner(text: problems.isEmpty ? "設定を保存しました" : "保存しました（問題が \(problems.count) 件あるため監視は実行されません）", isError: !problems.isEmpty)
+            banner = Banner(text: problems.isEmpty ? "保存しました" : "保存しました（問題 \(problems.count) 件）", isError: !problems.isEmpty)
             log("settings saved")
         } catch {
             banner = Banner(text: "保存できませんでした: \(error.localizedDescription)", isError: true)
@@ -372,7 +372,7 @@ final class AppModel {
     func refreshSessions() async {
         guard let key = (secrets[SecretKey.devinApiKey.rawValue] ?? savedSecrets[SecretKey.devinApiKey.rawValue]).nonEmpty,
               let org = config.devin.orgId.nonEmpty ?? secrets[SecretKey.devinOrgId.rawValue].nonEmpty else {
-            sessionsError = "Devin の API キーと Organization ID を設定してください"
+            sessionsError = "Devin の API キーが未設定です"
             return
         }
         isLoadingSessions = true
@@ -436,14 +436,14 @@ final class AppModel {
     /// Send a message to a session as the human supervisor.
     func sendMessage(sessionId: String, target: String, text: String) async -> Bool {
         guard let resolved = resolvedSaved, let key = savedSecrets[SecretKey.devinApiKey.rawValue].nonEmpty else {
-            banner = Banner(text: "Devin の設定を先に保存してください", isError: true)
+            banner = Banner(text: "先に設定を保存してください", isError: true)
             return false
         }
         do {
             try await DevinClient(baseUrl: resolved.devinBaseUrl, orgId: resolved.orgId, apiKey: key).sendMessage(sessionId, text)
             log("[\(target)] message sent from the app")
             editState { $0.targets[target]?.kicks = 0 }
-            banner = Banner(text: "Devin にメッセージを送りました")
+            banner = Banner(text: "送信しました")
             return true
         } catch {
             banner = Banner(text: "送信できませんでした: \(error.localizedDescription)", isError: true)
@@ -467,7 +467,7 @@ final class AppModel {
         let content = UNMutableNotificationContent()
         switch event {
         case .escalation(let n):
-            content.title = "aikicker: \(n.target) に対応が必要です"
+            content.title = "\(n.target): 対応が必要です"
             content.body = "\(n.reason)\n\(n.question)"
             content.sound = .default
         case .announcement(let text):
@@ -485,7 +485,7 @@ final class AppModel {
             do {
                 if newValue { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
             } catch {
-                banner = Banner(text: "ログイン時の起動を変更できません: \(error.localizedDescription)", isError: true)
+                banner = Banner(text: "ログイン時の起動を変更できません", isError: true)
             }
         }
     }

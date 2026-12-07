@@ -23,7 +23,7 @@ struct WatchListView: View {
                 switch selection {
                 case .rule(let id):
                     if let i = model.config.discover.firstIndex(where: { $0.id == id }) {
-                        editor(title: "自動検出ルール", symbol: "sparkle.magnifyingglass") {
+                        editor(title: "ルール", symbol: "sparkle.magnifyingglass") {
                             RuleForm(rule: $model.config.discover[i])
                         }
                     }
@@ -35,7 +35,7 @@ struct WatchListView: View {
                     }
                 case nil:
                     EmptyStateView(title: "監視対象を選んでください", symbol: "scope",
-                                   message: "自動検出ルールは条件に合うセッションをまとめて、ターゲットは ID かタグで指定したセッションを監視します。")
+                                   message: "ルールは条件に合うセッションを、ターゲットは指定したセッションを監視します")
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -50,17 +50,17 @@ struct WatchListView: View {
     private var sidebar: some View {
         VStack(spacing: 0) {
             List(selection: $selection) {
-                Section("自動検出ルール") {
+                Section("ルール") {
                     ForEach(model.config.discover) { r in
                         row(
-                            title: r.titlePrefix.nonEmpty.map { "「\($0)」で始まる" } ?? "タイトル条件なし",
-                            subtitle: (r.repos ?? []).joined(separator: ", ").nonEmpty ?? "リポジトリ条件なし",
+                            title: r.titlePrefix.nonEmpty.map { "\($0) で始まる" } ?? "すべてのタイトル",
+                            subtitle: (r.repos ?? []).joined(separator: ", ").nonEmpty ?? "すべてのリポジトリ",
                             symbol: "sparkle.magnifyingglass", dimmed: false
                         )
                         .tag(Item.rule(r.id))
                         .contextMenu { Button("削除", role: .destructive) { delete(.rule(r.id)) } }
                     }
-                    if model.config.discover.isEmpty { placeholder("ルールはありません") }
+                    if model.config.discover.isEmpty { placeholder("なし") }
                 }
                 Section("ターゲット") {
                     ForEach(model.config.targets) { t in
@@ -73,7 +73,7 @@ struct WatchListView: View {
                         .contextMenu { Button("削除", role: .destructive) { delete(.target(t.id)) } }
                     }
                     .onMove { model.config.targets.move(fromOffsets: $0, toOffset: $1) }
-                    if model.config.targets.isEmpty { placeholder("ターゲットはありません") }
+                    if model.config.targets.isEmpty { placeholder("なし") }
                 }
             }
             .scrollContentBackground(.hidden)
@@ -84,7 +84,7 @@ struct WatchListView: View {
                     model.config.discover.append(r)
                     selection = .rule(r.id)
                 } label: {
-                    Label("自動検出ルール", systemImage: "sparkle.magnifyingglass")
+                    Label("ルール", systemImage: "sparkle.magnifyingglass")
                 }
                 Button {
                     let t = TargetConfig(name: "target\(model.config.targets.count + 1)")
@@ -131,7 +131,7 @@ struct WatchListView: View {
                     Label("削除", systemImage: "trash")
                 }
                 .buttonStyle(.glass)
-                .help("この\(title)を削除（⌫）")
+                .help("削除（⌫）")
             }
             .padding(.horizontal, 24)
             .padding(.top, 16)

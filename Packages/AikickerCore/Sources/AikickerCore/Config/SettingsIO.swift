@@ -13,7 +13,7 @@ public enum SecretKey: String, CaseIterable, Sendable, Identifiable {
 
     public var label: String {
         switch self {
-        case .devinApiKey: "Devin API キー（cog_...）"
+        case .devinApiKey: "Devin API キー"
         case .devinOrgId: "Devin Organization ID"
         case .githubToken: "GitHub トークン"
         case .opencodeApiKey: "OpenCode Go API キー"
@@ -23,11 +23,11 @@ public enum SecretKey: String, CaseIterable, Sendable, Identifiable {
 
     public var help: String {
         switch self {
-        case .devinApiKey: "必須。Devin の Service User のキー"
-        case .devinOrgId: "設定の devin.orgId が空のときに使います"
-        case .githubToken: "空なら GitHub CLI のトークン（gh auth token）を使います"
-        case .opencodeApiKey: "session / llm チェックとトリアージに使います"
-        case .discordBotToken: "Discord 通知を設定したときに必須"
+        case .devinApiKey: "必須（cog_...）"
+        case .devinOrgId: "Devin 設定の ID が空のとき"
+        case .githubToken: "空なら gh のトークン"
+        case .opencodeApiKey: "LLM の判定に使用"
+        case .discordBotToken: "Discord 通知に必須"
         }
     }
 

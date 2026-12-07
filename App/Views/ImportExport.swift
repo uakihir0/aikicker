@@ -57,24 +57,24 @@ struct BundleSummary: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let c = bundle.config {
-                row("slider.horizontal.3", "設定", "ターゲット \(c.targets.count) 件 · 自動検出 \(c.discover.count) 件 · モデル \(c.llm.model)\(c.notify.discord != nil ? " · Discord 通知" : "")")
+                row("slider.horizontal.3", "設定", "ルール \(c.discover.count) · ターゲット \(c.targets.count) · \(c.llm.model)\(c.notify.discord != nil ? " · Discord" : "")")
             } else {
-                row("slider.horizontal.3", "設定", replacing ? "含まれていません（今の設定のまま）" : "なし", missing: true)
+                row("slider.horizontal.3", "設定", replacing ? "なし（変更しない）" : "なし", missing: true)
             }
             let keys = SecretKey.allCases.map(\.rawValue).filter { bundle.secrets[$0].nonEmpty != nil }
                 + bundle.secrets.keys.filter { k in !SecretKey.allCases.contains { $0.rawValue == k } }.sorted()
             if keys.isEmpty {
-                row("key.fill", "API キーとトークン", replacing ? "含まれていません（今のキーのまま）" : "未設定", missing: true)
+                row("key.fill", "API キー", replacing ? "なし（変更しない）" : "未設定", missing: true)
             } else {
-                row("key.fill", "API キーとトークン \(keys.count) 件", keys.joined(separator: ", "))
+                row("key.fill", "API キー \(keys.count) 件", keys.joined(separator: ", "))
             }
             if let st = bundle.state, !st.targets.isEmpty {
-                row("clock.arrow.circlepath", "監視の状態", "\(st.targets.count) ターゲットの記録（kick 回数・エスカレーション・LLM の判定）")
+                row("clock.arrow.circlepath", "状態", "\(st.targets.count) 件の記録")
             } else {
-                row("clock.arrow.circlepath", "監視の状態", replacing ? "含まれていません（今の状態のまま）" : "記録なし", missing: true)
+                row("clock.arrow.circlepath", "状態", replacing ? "なし（変更しない）" : "なし", missing: true)
             }
             if let a = bundle.app {
-                row("gearshape", "アプリの設定", "間隔 \(formatMinutes(a.intervalMinutes))\(a.dryRun ? " · ドライラン" : "")\(a.watchOnLaunch ? " · 起動時に監視" : "")")
+                row("gearshape", "アプリの設定", "確認 \(formatMinutes(a.intervalMinutes))ごと\(a.dryRun ? " · ドライラン" : "")")
             }
         }
     }
@@ -101,17 +101,17 @@ struct TransferView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                SectionHeader(title: "移行", subtitle: "設定・API キー・監視の状態・アプリの設定を 1 つのファイルにまとめて、別の Mac に丸ごと移せます。")
+                SectionHeader(title: "移行", subtitle: "設定・API キー・状態を 1 つのファイルで別の Mac に移せます")
                 GlassEffectContainer(spacing: 20) {
                     HStack(alignment: .top, spacing: 20) {
                         panel(
                             symbol: "square.and.arrow.up",
-                            title: "すべてをエクスポート",
-                            message: "この Mac の aikicker をまるごと書き出します。",
+                            title: "エクスポート",
+                            message: "この Mac の内容をすべて書き出します",
                             bundle: SettingsBundle(config: model.savedConfig, secrets: model.savedSecrets, app: model.prefs, state: model.state),
                             replacing: false
                         ) {
-                            Label("API キーとトークンがそのまま含まれます。ファイルの扱いに注意してください。", systemImage: "exclamationmark.shield.fill")
+                            Label("API キーがそのまま含まれます", systemImage: "exclamationmark.shield.fill")
                                 .font(.caption).foregroundStyle(.orange)
                             Button { io.beginExport(model) } label: {
                                 Label("エクスポート…", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
@@ -121,13 +121,13 @@ struct TransferView: View {
                         }
                         panel(
                             symbol: "square.and.arrow.down",
-                            title: "すべてをインポート",
-                            message: "エクスポートしたファイルを読み込み、含まれているものをすべて置き換えます。適用する前に内容を確認できます。",
+                            title: "インポート",
+                            message: "ファイルの内容ですべて置き換えます",
                             bundle: nil,
                             replacing: true
                         ) {
                             Button { io.showImporter = true } label: {
-                                Label("ファイルを選んでインポート…", systemImage: "square.and.arrow.down").frame(maxWidth: .infinity)
+                                Label("インポート…", systemImage: "square.and.arrow.down").frame(maxWidth: .infinity)
                             }
                             .buttonStyle(.glassProminent)
                             .controlSize(.large)
@@ -158,9 +158,8 @@ struct TransferView: View {
                 BundleSummary(bundle: bundle, replacing: replacing)
             } else {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("置き換わるもの").font(.callout.weight(.semibold))
-                    Text("設定 · API キーとトークン · 監視の状態 · アプリの設定").font(.caption).foregroundStyle(.secondary)
-                    Text("ファイルに含まれていない項目は、今の内容のまま残ります。").font(.caption).foregroundStyle(.secondary)
+                    Text("設定 · API キー · 状態 · アプリの設定").font(.callout)
+                    Text("ファイルにない項目はそのまま残ります").font(.caption).foregroundStyle(.secondary)
                 }
             }
             Spacer(minLength: 0)
@@ -181,18 +180,15 @@ struct ImportPreview: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Label("インポートの確認", systemImage: "square.and.arrow.down").font(.title2.bold())
-            Text("次の内容で、この Mac の aikicker を置き換えます。").foregroundStyle(.secondary)
+            Label("インポート", systemImage: "square.and.arrow.down").font(.title2.bold())
+            Text("次の内容で置き換えます").foregroundStyle(.secondary)
             GlassCard { BundleSummary(bundle: bundle, replacing: true) }
             if let c = bundle.config {
                 let problems = c.problems(orgIdFallback: (bundle.secrets.isEmpty ? model.savedSecrets : bundle.secrets)[SecretKey.devinOrgId.rawValue])
                 if !problems.isEmpty { ProblemList(problems: problems) }
             }
             if model.hasUnsavedChanges {
-                Label("編集中の未保存の変更は破棄されます", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
-            }
-            if model.isWatching {
-                Label("監視は続けたまま、次のチェックから新しい内容を使います", systemImage: "info.circle").font(.caption).foregroundStyle(.secondary)
+                Label("未保存の変更は破棄されます", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
             }
             HStack {
                 Spacer()
@@ -218,18 +214,18 @@ extension View {
             .fileImporter(isPresented: $c.showImporter, allowedContentTypes: [.yaml, .plainText, .data]) {
                 controller.handleImport($0, model)
             }
-            .fileDialogMessage("aikicker でエクスポートしたファイルを選んでください")
+            .fileDialogMessage("エクスポートしたファイルを選んでください")
             .fileExporter(isPresented: $c.showExporter, document: controller.exportDocument, contentType: .yaml,
                           defaultFilename: "aikicker-\(Date().formatted(.iso8601.year().month().day())).yaml") { result in
                 switch result {
-                case .success(let url): model.banner = .init(text: "エクスポートしました: \(url.lastPathComponent)（API キーを含みます）")
+                case .success(let url): model.banner = .init(text: "\(url.lastPathComponent) に書き出しました")
                 case .failure(let e): controller.error = e.localizedDescription
                 }
             }
             .sheet(item: $c.pending) { p in
                 ImportPreview(bundle: p.bundle) { model.applyImport(p.bundle) }
             }
-            .alert("インポート／エクスポートできません", isPresented: Binding(get: { controller.error != nil }, set: { if !$0 { controller.error = nil } })) {
+            .alert("移行できません", isPresented: Binding(get: { controller.error != nil }, set: { if !$0 { controller.error = nil } })) {
                 Button("OK") { controller.error = nil }
             } message: {
                 Text(controller.error ?? "")

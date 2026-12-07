@@ -103,35 +103,35 @@ extension AikickerConfig {
         var problems: [String] = []
         if version != 1 { problems.append("version は 1 にしてください") }
         let orgId = devin.orgId.nonEmpty ?? orgIdFallback.nonEmpty
-        if orgId == nil { problems.append("Devin の Organization ID がありません（devin.orgId か DEVIN_ORG_ID を設定してください）") }
+        if orgId == nil { problems.append("Devin の Organization ID が未設定です") }
         if URL(string: devin.baseUrl)?.scheme == nil { problems.append("devin.baseUrl が URL ではありません") }
         if llm.provider != "opencode-go" { problems.append("llm.provider は opencode-go のみ対応しています") }
         if llm.model.nonEmpty == nil { problems.append("llm.model を設定してください") }
         if URL(string: llm.baseUrl)?.scheme == nil { problems.append("llm.baseUrl が URL ではありません") }
-        if let d = notify.discord, d.channelId.nonEmpty == nil { problems.append("notify.discord.channelId を設定してください") }
-        if targets.isEmpty && discover.isEmpty { problems.append("監視対象がありません（targets か discover を設定してください）") }
+        if let d = notify.discord, d.channelId.nonEmpty == nil { problems.append("Discord のチャンネル ID が未設定です") }
+        if targets.isEmpty && discover.isEmpty { problems.append("監視対象がありません") }
 
-        problems += Self.policyProblems(defaults.policy, where: "defaults.policy")
+        problems += Self.policyProblems(defaults.policy, where: "既定のポリシー")
         let base = Policy().applying(defaults.policy)
 
         var names = Set<String>()
         var resolvedTargets: [Target] = []
         for (i, t) in targets.enumerated() {
             let name = t.name.trimmingCharacters(in: .whitespaces)
-            let label = name.isEmpty ? "targets[\(i)]" : "ターゲット \(name)"
-            if name.isEmpty { problems.append("\(label): name を設定してください") }
-            else if !isValidTargetName(name) { problems.append("\(label): name には英数字と . _ - だけを使ってください") }
+            let label = name.isEmpty ? "ターゲット \(i + 1)" : "ターゲット \(name)"
+            if name.isEmpty { problems.append("\(label): 名前が未設定です") }
+            else if !isValidTargetName(name) { problems.append("\(label): 名前は英数字と . _ - のみ") }
             else if names.contains(name) { problems.append("ターゲット名が重複しています: \(name)") }
             names.insert(name)
 
             let repos = dedupeRepos(t.repos.compactMap(\.nonEmpty))
-            if repos.isEmpty { problems.append("\(label): repos を設定してください") }
+            if repos.isEmpty { problems.append("\(label): リポジトリが未設定です") }
             for r in repos where !isValidRepo(r) { problems.append("\(label): \(r) は owner/repo の形式ではありません") }
 
-            problems += Self.policyProblems(t.policy, where: "\(label) の policy")
+            problems += Self.policyProblems(t.policy, where: label)
             let policy = base.applying(t.policy)
             if policy.onSessionEnded == .create && t.goal.description.nonEmpty == nil && t.devin.prompt.nonEmpty == nil {
-                problems.append("\(label): onSessionEnded: create には goal.description か devin.prompt が必要です")
+                problems.append("\(label): 新しく作るにはゴールか作成時の指示が必要です")
             }
             problems += Self.checkProblems(t.goal.checks, repos: repos, where: label)
 
@@ -154,15 +154,15 @@ extension AikickerConfig {
 
         var rules: [DiscoverRule] = []
         for (i, r) in discover.enumerated() {
-            let label = "discover[\(i)]"
+            let label = "ルール \(i + 1)"
             let prefix = r.titlePrefix.flatMap { $0.isEmpty ? nil : $0 }
             let repos = r.repos.map { $0.compactMap(\.nonEmpty) }.flatMap { $0.isEmpty ? nil : dedupeRepos($0) }
-            if prefix == nil && repos == nil { problems.append("\(label): titlePrefix か repos を設定してください") }
+            if prefix == nil && repos == nil { problems.append("\(label): タイトルかリポジトリの条件が必要です") }
             for repo in repos ?? [] where !isValidRepo(repo) { problems.append("\(label): \(repo) は owner/repo の形式ではありません") }
-            problems += Self.policyProblems(r.policy, where: "\(label) の policy")
+            problems += Self.policyProblems(r.policy, where: label)
             let policy = base.applying(r.policy)
             if policy.onSessionEnded == .create {
-                problems.append("\(label): 自動検出したセッションでは onSessionEnded: create は使えません")
+                problems.append("\(label): 終了時に新しく作ることはできません")
             }
             rules.append(DiscoverRule(titlePrefix: prefix, repos: repos, policy: policy))
         }
@@ -192,10 +192,10 @@ extension AikickerConfig {
         var out: [String] = []
         let known = Set(repos.map { $0.lowercased() })
         for (i, c) in checks.enumerated() {
-            let at = "\(label), goal.checks[\(i)] (\(c.type.rawValue))"
+            let at = "\(label) のチェック \(i + 1)"
             switch c.type {
             case .command:
-                if c.run.nonEmpty == nil { out.append("\(at): run を設定してください") }
+                if c.run.nonEmpty == nil { out.append("\(at): コマンドが未設定です") }
                 if c.timeoutSeconds <= 0 { out.append("\(at): timeoutSeconds は正の数にしてください") }
                 continue
             case .llm:
@@ -208,15 +208,15 @@ extension AikickerConfig {
             }
             if let n = c.number, n <= 0 { out.append("\(at): number は正の数にしてください") }
             if let r = c.repo.nonEmpty {
-                if !known.contains(r.lowercased()) { out.append("\(at): \(r) はターゲットの repos（\(repos.joined(separator: ", "))）にありません") }
+                if !known.contains(r.lowercased()) { out.append("\(at): \(r) はターゲットのリポジトリにありません") }
             } else if repos.count > 1 {
-                if c.type == .file { out.append("\(at): ターゲットに複数のリポジトリがあるので repo を指定してください") }
-                if c.number != nil { out.append("\(at): number を使うときは repo も指定してください") }
+                if c.type == .file { out.append("\(at): リポジトリを指定してください") }
+                if c.number != nil { out.append("\(at): PR 番号にはリポジトリの指定が必要です") }
             }
             if c.type == .file {
-                if c.path.nonEmpty == nil { out.append("\(at): path を設定してください") }
+                if c.path.nonEmpty == nil { out.append("\(at): パスが未設定です") }
                 if let m = c.matches.nonEmpty, (try? NSRegularExpression(pattern: m)) == nil {
-                    out.append("\(at): matches が正しい正規表現ではありません")
+                    out.append("\(at): 正規表現が正しくありません")
                 }
             }
         }

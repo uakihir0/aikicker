@@ -36,9 +36,9 @@ struct ContentView: View {
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button { io.showImporter = true } label: { Label("インポート", systemImage: "square.and.arrow.down") }
-                    .help("エクスポートしたファイルから、設定・API キー・状態をまとめてインポート")
+                    .help("インポート")
                 Button { io.beginExport(model) } label: { Label("エクスポート", systemImage: "square.and.arrow.up") }
-                    .help("設定・API キー・状態をまとめてエクスポート")
+                    .help("エクスポート")
             }
             ToolbarSpacer(.fixed, placement: .primaryAction)
             ToolbarItem(placement: .primaryAction) {
@@ -47,7 +47,7 @@ struct ContentView: View {
                 } label: {
                     Label(model.isWatching ? "停止" : "監視を開始", systemImage: model.isWatching ? "stop.fill" : "play.fill")
                 }
-                .help(model.isWatching ? "監視を止める" : "監視を始める")
+                .help(model.isWatching ? "停止" : "監視を開始")
             }
         }
         .importExport(io, model: model)
@@ -105,15 +105,15 @@ struct WelcomeView: View {
                 .glassEffect(.regular, in: .circle)
             VStack(spacing: 8) {
                 Text("aikicker へようこそ").font(.largeTitle.bold())
-                Text("Devin のセッションを見張って、止まっていたら起こし、人の判断が必要なときだけ知らせます。")
+                Text("Devin のセッションを見張り、止まっていたら起こします")
                     .font(.title3).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
             GlassEffectContainer(spacing: 16) {
                 HStack(spacing: 16) {
-                    choice("square.and.arrow.down", "移行ファイルをインポート", "別の Mac でエクスポートしたファイルから、設定・API キー・状態をまとめて復元します") {
+                    choice("square.and.arrow.down", "インポート", "エクスポートしたファイルから復元") {
                         io.showImporter = true
                     }
-                    choice("sparkles", "新しく作る", "自動検出ルール「[yolo]」から始めます") {
+                    choice("sparkles", "新しく作る", "[yolo] のルールから始める") {
                         var c = AikickerConfig()
                         var keep = PolicyOverride()
                         keep.keepAlive = true

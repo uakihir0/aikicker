@@ -18,7 +18,7 @@ enum Present {
         case ("running", "finished"): return StatusStyle(label: "完了報告", color: .blue, symbol: "flag.checkered")
         case ("running", "waiting_for_user"): return StatusStyle(label: "返答待ち", color: .orange, symbol: "bubble.left.and.exclamationmark.bubble.right.fill")
         case ("running", "waiting_for_approval"): return StatusStyle(label: "承認待ち", color: .orange, symbol: "hand.raised.fill")
-        case ("suspended", "user_request"): return StatusStyle(label: "手動で休止", color: .purple, symbol: "moon.zzz.fill")
+        case ("suspended", "user_request"): return StatusStyle(label: "休止（手動）", color: .purple, symbol: "moon.zzz.fill")
         case ("suspended", _): return StatusStyle(label: "休止中", color: .indigo, symbol: "moon.zzz.fill")
         case ("exit", _), ("error", _): return StatusStyle(label: "終了", color: .red, symbol: "xmark.octagon.fill")
         case ("new", _), ("claimed", _), ("resuming", _): return StatusStyle(label: "起動中", color: .teal, symbol: "arrow.clockwise.circle.fill")
@@ -29,13 +29,13 @@ enum Present {
     static func action(_ a: ActionKind?) -> StatusStyle {
         switch a {
         case .kick: StatusStyle(label: "起こした", color: .yellow, symbol: "bolt.fill")
-        case .wait: StatusStyle(label: "見守り中", color: .secondary, symbol: "eye.fill")
+        case .wait: StatusStyle(label: "待機", color: .secondary, symbol: "eye.fill")
         case .done: StatusStyle(label: "達成", color: .green, symbol: "checkmark.seal.fill")
         case .escalate: StatusStyle(label: "要対応", color: .red, symbol: "exclamationmark.triangle.fill")
         case .error: StatusStyle(label: "エラー", color: .red, symbol: "xmark.circle.fill")
         case .skip: StatusStyle(label: "スキップ", color: .gray, symbol: "forward.fill")
-        case .forward: StatusStyle(label: "返信を転送", color: .blue, symbol: "arrowshape.turn.up.right.fill")
-        case .create: StatusStyle(label: "新規作成", color: .mint, symbol: "plus.circle.fill")
+        case .forward: StatusStyle(label: "転送", color: .blue, symbol: "arrowshape.turn.up.right.fill")
+        case .create: StatusStyle(label: "作成", color: .mint, symbol: "plus.circle.fill")
         case .triage: StatusStyle(label: "判定中", color: .orange, symbol: "questionmark.bubble.fill")
         case nil: StatusStyle(label: "未チェック", color: .gray, symbol: "clock")
         }
@@ -156,7 +156,7 @@ struct SaveBar: View {
                     .foregroundStyle(problems.isEmpty ? Color.accentColor : .orange)
                     .font(.title3)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("未保存の変更があります").font(.callout.weight(.semibold))
+                    Text("未保存の変更").font(.callout.weight(.semibold))
                     if let first = problems.first {
                         Text(problems.count > 1 ? "\(first)（ほか \(problems.count - 1) 件）" : first)
                             .font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -228,7 +228,7 @@ struct TokenListEditor: View {
 
     var body: some View {
         LabeledContent(title) {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .trailing, spacing: 6) {
                 if !tokens.isEmpty {
                     FlowLayout(spacing: 6) {
                         ForEach(Array(tokens.enumerated()), id: \.offset) { i, token in
@@ -311,33 +311,33 @@ struct PolicyOverrideEditor: View {
 
     var body: some View {
         Group {
-            OverrideRow(title: "keepAlive（止めない）", help: "完了しても・人が止めても起こし続け、人の判断待ちでも Devin に進めさせる",
+            OverrideRow(title: "止めない（keepAlive）", help: "完了後も、人が止めても起こし続ける",
                         value: $policy.keepAlive, inherited: inherited.keepAlive) { $0 ? "オン" : "オフ" } editor: { b in
                 Toggle("", isOn: b).labelsHidden().toggleStyle(.switch)
             }
-            OverrideRow(title: "停滞とみなす時間", help: "作業中のまま活動がない時間（分）",
+            OverrideRow(title: "停滞とみなす時間", help: "作業中のまま動きがない時間",
                         value: $policy.stallMinutes, inherited: inherited.stallMinutes, format: formatMinutes) { b in
                 MinutesField(value: b)
             }
-            OverrideRow(title: "kick の間隔", help: "Devin が前回の kick に返事をしていない間の最短間隔（分）",
+            OverrideRow(title: "起こす間隔", help: "返事がないときに次に起こすまで",
                         value: $policy.kickCooldownMinutes, inherited: inherited.kickCooldownMinutes, format: formatMinutes) { b in
                 MinutesField(value: b)
             }
-            OverrideRow(title: "kick の上限", help: "進展なしの kick がこの回数を超えたらエスカレーション（keepAlive では無視）",
+            OverrideRow(title: "起こす上限", help: "超えたら人に知らせる",
                         value: $policy.maxKicks, inherited: inherited.maxKicks) { "\($0) 回" } editor: { b in
                 Stepper("\(b.wrappedValue) 回", value: b, in: 0...100)
             }
-            OverrideRow(title: "セッション終了時", help: "セッションが終了・見つからないときの動作",
+            OverrideRow(title: "セッション終了時", help: "",
                         value: $policy.onSessionEnded, inherited: inherited.onSessionEnded, format: Self.endedLabel) { b in
                 Picker("", selection: b) {
-                    Text("エスカレーション").tag(SessionEndedAction.escalate)
-                    if allowCreate { Text("新しいセッションを作る").tag(SessionEndedAction.create) }
+                    Text("人に知らせる").tag(SessionEndedAction.escalate)
+                    if allowCreate { Text("新しく作る").tag(SessionEndedAction.create) }
                 }
                 .labelsHidden()
                 .fixedSize()
             }
             if allowCreate {
-                OverrideRow(title: "作成するセッションの上限", help: "onSessionEnded が create のとき",
+                OverrideRow(title: "作成の上限", help: "",
                             value: $policy.maxSessions, inherited: inherited.maxSessions) { "\($0) 個" } editor: { b in
                     Stepper("\(b.wrappedValue) 個", value: b, in: 0...50)
                 }
@@ -345,7 +345,7 @@ struct PolicyOverrideEditor: View {
         }
     }
 
-    static func endedLabel(_ a: SessionEndedAction) -> String { a == .create ? "新しいセッションを作る" : "エスカレーション" }
+    static func endedLabel(_ a: SessionEndedAction) -> String { a == .create ? "新しく作る" : "人に知らせる" }
 }
 
 struct OverrideRow<V: Equatable, Editor: View>: View {
@@ -358,20 +358,22 @@ struct OverrideRow<V: Equatable, Editor: View>: View {
 
     var body: some View {
         LabeledContent {
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
+                Spacer(minLength: 0)
                 if value != nil {
                     editor(Binding(get: { value ?? inherited }, set: { value = $0 }))
+                        .fixedSize()
                 } else {
                     Text("\(format(inherited))（既定）").foregroundStyle(.secondary)
                 }
-                Spacer(minLength: 0)
                 Toggle("上書き", isOn: Binding(get: { value != nil }, set: { value = $0 ? inherited : nil }))
                     .toggleStyle(.checkbox)
+                    .help("既定のポリシーを上書きする")
             }
         } label: {
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)
-                Text(help).font(.caption).foregroundStyle(.secondary)
+                if !help.isEmpty { Text(help).font(.caption).foregroundStyle(.secondary) }
             }
         }
     }

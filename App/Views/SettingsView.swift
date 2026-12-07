@@ -27,37 +27,35 @@ struct SettingsView: View {
                         }
                     }
                 }
-                Toggle("値を表示する", isOn: $reveal)
+                Toggle("表示", isOn: $reveal)
             } header: {
-                Text("API キーとトークン")
+                Text("API キー")
             } footer: {
-                Text("macOS のキーチェーンに保存します。「移行」でエクスポートしたファイルにも含まれます。")
+                Text("キーチェーンに保存します")
             }
 
             Section("Devin") {
-                TextField("Organization ID", text: $model.config.devin.orgId.orEmpty, prompt: Text("空なら DEVIN_ORG_ID を使います"))
-                TextField("API の URL", text: $model.config.devin.baseUrl)
+                TextField("Organization ID", text: $model.config.devin.orgId.orEmpty, prompt: Text("空なら API キー欄の値"))
+                TextField("API URL", text: $model.config.devin.baseUrl)
             }
 
             Section {
                 TextField("モデル", text: $model.config.llm.model)
-                Picker("推論の強さ（reasoning_effort）", selection: $model.config.llm.effort.orEmpty) {
-                    Text("モデルの既定").tag("")
+                Picker("推論の強さ", selection: $model.config.llm.effort.orEmpty) {
+                    Text("既定").tag("")
                     Text("low").tag("low")
                     Text("medium").tag("medium")
                     Text("high").tag("high")
                     Text("max").tag("max")
                 }
-                Toggle("JSON Schema の構造化出力を使う", isOn: $model.config.llm.jsonSchema)
+                Toggle("構造化出力", isOn: $model.config.llm.jsonSchema)
                 TextField("エンドポイント", text: $model.config.llm.baseUrl)
             } header: {
                 Text("LLM（OpenCode Go）")
-            } footer: {
-                Text("モデル ID は https://opencode.ai/inference/go/v1/models で確認できます。")
             }
 
             Section {
-                Toggle("Discord にエスカレーションする", isOn: Binding(
+                Toggle("Discord に通知", isOn: Binding(
                     get: { model.config.notify.discord != nil },
                     set: { model.config.notify.discord = $0 ? (model.config.notify.discord ?? DiscordSettings()) : nil }
                 ))
@@ -66,26 +64,26 @@ struct SettingsView: View {
                         get: { model.config.notify.discord?.channelId ?? "" },
                         set: { model.config.notify.discord?.channelId = $0 }
                     ))
-                    TokenListEditor(title: "指示してよいユーザー ID", tokens: Binding(
+                    TokenListEditor(title: "指示できるユーザー", tokens: Binding(
                         get: { model.config.notify.discord?.allowedUserIds ?? [] },
                         set: { model.config.notify.discord?.allowedUserIds = $0 }
-                    ), placeholder: "Discord のユーザー ID")
-                    TextField("メンション（任意）", text: Binding(
+                    ), placeholder: "ユーザー ID")
+                    TextField("メンション", text: Binding(
                         get: { model.config.notify.discord?.mention ?? "" },
                         set: { model.config.notify.discord?.mention = $0.isEmpty ? nil : $0 }
                     ), prompt: Text("<@&ROLE_ID>"))
                     if model.config.notify.discord?.allowedUserIds.isEmpty == true {
-                        Label("ユーザー ID が空だと、スレッドに書き込める人なら誰でも Devin に指示できます", systemImage: "exclamationmark.triangle")
+                        Label("空だと誰でも Devin に指示できます", systemImage: "exclamationmark.triangle")
                             .foregroundStyle(.orange)
                     }
                 }
             } header: {
                 Text("通知")
             } footer: {
-                Text("Discord を使わない場合、エスカレーションと達成は macOS の通知とアクティビティに出ます。")
+                Text("オフのときは macOS の通知に出ます")
             }
 
-            Section("既定のポリシー（全ターゲット・自動検出に適用）") {
+            Section("既定のポリシー") {
                 PolicyOverrideEditor(policy: $model.config.defaults.policy, inherited: Policy())
             }
 
@@ -97,15 +95,16 @@ struct SettingsView: View {
                     }
                 } label: {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("状態を確認する頻度")
-                        Text("全セッション共通。何分止まったら起こすかは、各ルール・ターゲットのポリシーで決まります").font(.caption).foregroundStyle(.secondary)
+                        Text("確認の頻度")
+                        Text("全セッション共通").font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                Toggle("起動したら監視を始める", isOn: $model.prefs.watchOnLaunch)
-                Toggle("macOS の通知を出す", isOn: $model.prefs.systemNotifications)
-                Toggle("ログイン時にアプリを開く", isOn: $launchAtLogin)
+                Toggle("起動時に監視を開始", isOn: $model.prefs.watchOnLaunch)
+                Toggle("通知", isOn: $model.prefs.systemNotifications)
+                Toggle("ログイン時に起動", isOn: $launchAtLogin)
                     .onChange(of: launchAtLogin) { _, v in if model.launchAtLogin != v { model.launchAtLogin = v } }
-                Toggle("ドライラン（Devin・Discord に送らず、状態も保存しない）", isOn: $model.prefs.dryRun)
+                Toggle("ドライラン", isOn: $model.prefs.dryRun)
+                    .help("Devin に送らず、判断だけ行います")
                 LabeledContent("データの場所") {
                     Button("Finder で表示") { NSWorkspace.shared.activateFileViewerSelecting([AppPaths.config]) }
                 }
@@ -149,7 +148,7 @@ struct ActivityView: View {
             }
         }
         .pageBackground()
-        .searchable(text: $filter, prompt: "ログを検索")
+        .searchable(text: $filter, prompt: "検索")
         .navigationTitle("アクティビティ")
         .toolbar {
             ToolbarItemGroup {

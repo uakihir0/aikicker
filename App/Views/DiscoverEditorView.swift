@@ -14,7 +14,7 @@ struct RuleForm: View {
             } header: {
                 Text("条件")
             } footer: {
-                Text("書いた条件をすべて満たす、アーカイブされていないセッションが対象です。タイトルは大文字小文字を区別します。Devin の API はセッションのリポジトリを返さないので、セッションが作った PR から判定します（PR がまだないセッションはリポジトリ条件に合いません）。")
+                Text("すべての条件に合うセッションが対象です。リポジトリはセッションの PR から判定します")
             }
 
             Section("ポリシー") {
@@ -25,7 +25,7 @@ struct RuleForm: View {
                 MatchPreview(rule: rule)
             } header: {
                 HStack {
-                    Text("いま一致するセッション")
+                    Text("一致するセッション")
                     Spacer()
                     if model.isLoadingSessions { ProgressView().controlSize(.small) }
                     Button("更新") { Task { await model.refreshSessions() } }
@@ -58,7 +58,7 @@ struct MatchPreview: View {
             let pinned = Set(model.config.targets.compactMap { $0.devin.sessionId.nonEmpty })
             let hits = model.sessions.filter { matchesRule(resolved, $0) && !pinned.contains($0.sessionId) }
             if hits.isEmpty {
-                Text(model.sessions.isEmpty ? "セッション一覧を読み込んでいません" : "一致するセッションはありません（\(model.sessions.count) 件中）")
+                Text(model.sessions.isEmpty ? "未読み込み" : "なし（全 \(model.sessions.count) 件）")
                     .foregroundStyle(.secondary)
             }
             ForEach(hits) { s in

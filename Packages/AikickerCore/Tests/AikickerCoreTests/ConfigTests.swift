@@ -53,13 +53,13 @@ import Testing
         #expect(text.contains("Organization ID"))
         #expect(text.contains("owner/repo"))
         #expect(text.contains("重複"))
-        #expect(text.contains("goal.description か devin.prompt"))
-        #expect(text.contains("repo を指定してください"))
-        #expect(text.contains("number を使うときは"))
+        #expect(text.contains("ゴールか作成時の指示"))
+        #expect(text.contains("リポジトリを指定してください"))
+        #expect(text.contains("PR 番号にはリポジトリ"))
         #expect(text.contains("o/other"))
         #expect(text.contains("正規表現"))
-        #expect(text.contains("titlePrefix か repos"))
-        #expect(text.contains("create は使えません"))
+        #expect(text.contains("タイトルかリポジトリの条件"))
+        #expect(text.contains("新しく作ることはできません"))
     }
 
     @Test func nothingToWatchIsAnError() throws {

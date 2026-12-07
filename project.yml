@@ -4,6 +4,7 @@ options:
   deploymentTarget:
     macOS: "26.0"
   createIntermediateGroups: true
+  developmentLanguage: ja
 packages:
   AikickerCore:
     path: Packages/AikickerCore
@@ -23,6 +24,8 @@ targets:
       properties:
         CFBundleDisplayName: aikicker
         CFBundleName: aikicker
+        CFBundleDevelopmentRegion: ja
+        CFBundleLocalizations: [ja]
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.developer-tools

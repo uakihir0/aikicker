@@ -26,7 +26,7 @@ struct MenuBarView: View {
                         Image(systemName: s.symbol).foregroundStyle(s.color).frame(width: 18)
                         Text(row.name).font(.callout.weight(.medium))
                         Spacer()
-                        Text(Present.action(row.outcome?.action).label).font(.caption).foregroundStyle(row.needsAttention ? .red : .secondary)
+                        Text(Present.action(row.outcome).label).font(.caption).foregroundStyle(row.needsAttention ? .red : .secondary)
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)

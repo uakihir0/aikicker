@@ -1,0 +1,7 @@
+// Ad-hoc signing by default. To sign with your Apple Development certificate (keeps the
+// Keychain from asking again after every rebuild), create Config/Signing.local.xcconfig with:
+//   AIKICKER_TEAM = <your team ID>
+//   AIKICKER_SIGN_IDENTITY = Apple Development
+AIKICKER_SIGN_IDENTITY = -
+AIKICKER_TEAM =
+#include? "Signing.local.xcconfig"

@@ -1,4 +1,9 @@
-node_modules/
-.aikicker/
 .env
 *.log
+.DS_Store
+Aikicker.xcodeproj/
+build/
+.build/
+.swiftpm/
+Config/Signing.local.xcconfig
+.aikicker/

@@ -36,13 +36,19 @@ export function session(overrides: Partial<DevinSession> = {}): DevinSession {
 export class FakeDevin implements DevinApi {
   current: DevinSession | null;
   messages: DevinMessage[] = [];
+  /** Sessions returned by listSessions (discovery). */
+  all: DevinSession[] = [];
   sent: { sessionId: string; message: string }[] = [];
   created: CreateSessionInput[] = [];
   constructor(s: DevinSession | null) {
     this.current = s;
   }
   async getSession(id: string) {
-    return this.current?.session_id === id ? this.current : null;
+    if (this.current?.session_id === id) return this.current;
+    return this.all.find((s) => s.session_id === id) ?? null;
+  }
+  async listSessions() {
+    return this.all;
   }
   async findLatestSession() {
     return this.current;

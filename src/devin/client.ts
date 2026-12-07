@@ -54,6 +54,8 @@ export interface CreateSessionInput {
 export interface DevinApi {
   getSession(sessionId: string): Promise<DevinSession | null>;
   findLatestSession(tags: string[]): Promise<DevinSession | null>;
+  /** All non-archived sessions of the organization. */
+  listSessions(): Promise<DevinSession[]>;
   listMessages(sessionId: string): Promise<DevinMessage[]>;
   sendMessage(sessionId: string, message: string): Promise<void>;
   createSession(input: CreateSessionInput): Promise<DevinSession>;
@@ -98,6 +100,23 @@ export class DevinClient implements DevinApi {
     }
     matches.sort((a, b) => b.created_at - a.created_at);
     return matches[0] ?? null;
+  }
+
+  /** All non-archived sessions (up to 10 pages of 100), newest first. */
+  async listSessions(): Promise<DevinSession[]> {
+    const all: DevinSession[] = [];
+    let after: string | undefined;
+    for (let i = 0; i < 10; i++) {
+      const page = await requestJson<Paginated<DevinSession>>(this.fetchImpl, `${this.base}/sessions`, {
+        headers: this.headers(),
+        query: { is_archived: false, first: 100, after },
+      });
+      all.push(...(page?.items ?? []).filter((s) => !s.is_archived));
+      if (!page?.has_next_page || !page.end_cursor) break;
+      after = page.end_cursor;
+    }
+    all.sort((a, b) => b.created_at - a.created_at);
+    return all;
   }
 
   /** All messages of a session in chronological order. */

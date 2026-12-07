@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { type CheckDeps, type CheckResult, conversationId, evaluateGoal, formatResults, type GoalResult } from "../checks.ts";
 import type { Config, Target } from "../config.ts";
+import { discoverTargets } from "../discover.ts";
 import { type DevinApi, type DevinMessage, type DevinSession, toEpochMs } from "../devin/client.ts";
 import type { LlmApi } from "../llm/llm.ts";
 import type { HumanReply, Notifier } from "../notify/notifier.ts";
@@ -38,7 +39,19 @@ const TRANSCRIPT_FOR_TRIAGE = 30;
 /** Run one monitoring tick over all targets. Mutates `state` in place. */
 export async function runOnce(config: Config, state: State, deps: RunnerDeps, opts: RunOptions = {}): Promise<TargetOutcome[]> {
   const outcomes: TargetOutcome[] = [];
-  for (const target of config.targets) {
+  const targets = [...config.targets];
+  if (config.discover.length > 0) {
+    try {
+      const found = discoverTargets(config, await deps.devin.listSessions(), state);
+      deps.log(`discovered ${found.length} session(s)${found.length ? `: ${found.map((t) => t.name).join(", ")}` : ""}`);
+      targets.push(...found);
+    } catch (err) {
+      const reason = `session discovery failed: ${(err as Error).message}`;
+      deps.log(`[discover] error: ${reason}`);
+      outcomes.push({ target: "discover", action: "error", reason, sessionUrl: null, checks: [] });
+    }
+  }
+  for (const target of targets) {
     if (opts.only && !opts.only.includes(target.name)) continue;
     const tstate = (state.targets[target.name] ??= emptyTargetState());
     let outcome: TargetOutcome;

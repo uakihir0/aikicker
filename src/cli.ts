@@ -63,7 +63,9 @@ async function main(argv: string[]): Promise<number> {
 
   if (command === "validate") {
     const config = await loadConfig(values.config);
-    process.stdout.write(`OK: ${config.targets.length} target(s): ${config.targets.map((t) => t.name).join(", ")}\n`);
+    const rules = config.discover.map((r) => [r.titlePrefix && `title starts with "${r.titlePrefix}"`, r.repos && `repos: ${r.repos.join(" / ")}`].filter(Boolean).join(", "));
+    process.stdout.write(`OK: ${config.targets.length} target(s)${config.targets.length ? `: ${config.targets.map((t) => t.name).join(", ")}` : ""}\n`);
+    for (const r of rules) process.stdout.write(`    discover: ${r}\n`);
     return 0;
   }
   if (command !== "run" && command !== "watch") {
@@ -104,8 +106,9 @@ interface TickOptions {
 /** Load the config and build API clients. Throws ConfigError on problems. */
 async function prepare(opts: TickOptions) {
   const config = await loadConfig(opts.configPath);
+  // Discovered targets are only known at run time, so names cannot be checked up front then.
   const unknown = (opts.only ?? []).filter((n) => !config.targets.some((t) => t.name === n));
-  if (unknown.length > 0) throw new ConfigError(`Unknown target(s): ${unknown.join(", ")}`);
+  if (unknown.length > 0 && config.discover.length === 0) throw new ConfigError(`Unknown target(s): ${unknown.join(", ")}`);
 
   const env = process.env;
   const deps = {

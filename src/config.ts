@@ -159,6 +159,33 @@ export const TargetSchema = z.object({
 });
 export type TargetInput = z.infer<typeof TargetSchema>;
 
+/**
+ * Rule that turns every matching Devin session into a target at run time
+ * (re-evaluated on each tick, so new sessions are picked up automatically).
+ * A session matches when it satisfies every condition given.
+ */
+export const DiscoverSchema = z
+  .object({
+    /** The session title must start with this (case-sensitive), e.g. "[yolo]". */
+    titlePrefix: z.string().min(1).optional(),
+    /**
+     * The session must work on at least one of these repositories. Devin's API
+     * does not return a session's repositories, so they are taken from the
+     * pull requests the session opened.
+     */
+    repos: z.array(RepoName).min(1).optional(),
+    /** Policy for the discovered targets, layered over `defaults.policy`. */
+    policy: PolicyOverrideSchema.default({}),
+  })
+  .refine((r) => r.titlePrefix !== undefined || r.repos !== undefined, {
+    message: "set `titlePrefix` and/or `repos`",
+  })
+  .refine((r) => r.policy.onSessionEnded !== "create", {
+    message: "onSessionEnded: create is not supported for discovered sessions",
+    path: ["policy", "onSessionEnded"],
+  });
+export type DiscoverRuleInput = z.infer<typeof DiscoverSchema>;
+
 const DiscordSchema = z.object({
   /** Channel where escalations are posted (a thread is opened per escalation). */
   channelId: z.string().min(1),
@@ -200,20 +227,28 @@ export const ConfigSchema = z.object({
     })
     .default({}),
   defaults: z.object({ policy: PolicyOverrideSchema.default({}) }).default({ policy: {} }),
-  targets: z.array(TargetSchema).min(1),
+  targets: z.array(TargetSchema).default([]),
+  /** Watch Devin sessions found by these rules, in addition to `targets`. */
+  discover: z.array(DiscoverSchema).default([]),
 });
 export type ConfigInput = z.infer<typeof ConfigSchema>;
 
 export type Target = Omit<TargetInput, "policy" | "devin" | "repo" | "repos"> & {
-  /** Normalized, de-duplicated list of repositories (never empty). */
+  /**
+   * Normalized, de-duplicated list of repositories. Never empty for configured
+   * targets; for discovered ones, the repos of the session's PRs (maybe none yet).
+   */
   repos: string[];
   policy: Policy;
   devin: TargetInput["devin"] & { tags: string[] };
 };
 
-export type Config = Omit<ConfigInput, "targets" | "defaults"> & {
+export type DiscoverRule = Omit<DiscoverRuleInput, "policy"> & { policy: Policy };
+
+export type Config = Omit<ConfigInput, "targets" | "defaults" | "discover"> & {
   devin: ConfigInput["devin"] & { orgId: string };
   targets: Target[];
+  discover: DiscoverRule[];
 };
 
 export class ConfigError extends Error {
@@ -242,6 +277,10 @@ export function parseConfig(raw: unknown, env: NodeJS.ProcessEnv = process.env):
     throw new ConfigError("Devin organization ID is missing: set devin.orgId or $DEVIN_ORG_ID");
   }
 
+  if (cfg.targets.length === 0 && cfg.discover.length === 0) {
+    throw new ConfigError("Nothing to watch: set `targets` and/or `discover`");
+  }
+
   const names = new Set<string>();
   for (const t of cfg.targets) {
     if (names.has(t.name)) throw new ConfigError(`Duplicate target name: ${t.name}`);
@@ -262,8 +301,13 @@ export function parseConfig(raw: unknown, env: NodeJS.ProcessEnv = process.env):
     }
   }
 
+  const discover: DiscoverRule[] = cfg.discover.map((r) => ({
+    ...r,
+    policy: { ...basePolicy, ...stripUndefined(r.policy) },
+  }));
+
   const { defaults: _defaults, ...rest } = cfg;
-  return { ...rest, devin: { ...cfg.devin, orgId }, targets };
+  return { ...rest, devin: { ...cfg.devin, orgId }, targets, discover };
 }
 
 export async function loadConfig(path: string, env: NodeJS.ProcessEnv = process.env): Promise<Config> {

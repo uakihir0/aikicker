@@ -26,17 +26,6 @@ enum Present {
         }
     }
 
-    /// The outcome's action; in a dry run nothing was sent, so say what *would* have happened.
-    static func action(_ o: TargetOutcome?) -> StatusStyle {
-        guard let o, o.dryRun else { return action(o?.action) }
-        switch o.action {
-        case .kick: return StatusStyle(label: "起こす予定", color: .orange, symbol: "bolt")
-        case .escalate: return StatusStyle(label: "知らせる予定", color: .orange, symbol: "exclamationmark.triangle")
-        case .create: return StatusStyle(label: "作成予定", color: .orange, symbol: "plus.circle")
-        default: return action(o.action)
-        }
-    }
-
     static func action(_ a: ActionKind?) -> StatusStyle {
         switch a {
         case .kick: StatusStyle(label: "起こした", color: .yellow, symbol: "bolt.fill")

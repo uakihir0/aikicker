@@ -20,7 +20,7 @@ struct TargetDetailView: View {
                         VStack(alignment: .leading, spacing: 10) {
                             HStack {
                                 StatusPill(style: Present.session(o?.session))
-                                StatusPill(style: Present.action(o))
+                                StatusPill(style: Present.action(o?.action))
                                 Spacer()
                                 if let o { Text(o.at.formatted(date: .abbreviated, time: .standard)).font(.caption).foregroundStyle(.secondary) }
                             }

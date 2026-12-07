@@ -257,7 +257,7 @@ final class AppModel {
     func startWatching() {
         guard !isWatching else { return }
         isWatching = true
-        log("watching every \(formatMinutes(prefs.intervalMinutes))\(prefs.dryRun ? " (dry-run)" : "")")
+        log("watching every \(formatMinutes(prefs.intervalMinutes))")
         scheduleLoop(runNow: true)
     }
 
@@ -315,16 +315,13 @@ final class AppModel {
         isTicking = true
         defer { isTicking = false }
         lastTickProblem = nil
-        let dry = prefs.dryRun
-        log("--- tick\(only.map { " (\($0.sorted().joined(separator: ", ")))" } ?? "")\(dry ? " (dry-run)" : "") ---")
+        log("--- tick\(only.map { " (\($0.sorted().joined(separator: ", ")))" } ?? "") ---")
         let deps = await makeDeps(resolved)
         var working = state
-        let results = await runOnce(resolved, state: &working, deps: deps, options: RunOptions(dryRun: dry, only: only))
-        if !dry {
-            for edit in pendingStateEdits { edit(&working) }
-            state = working
-            saveState()
-        }
+        let results = await runOnce(resolved, state: &working, deps: deps, options: RunOptions(only: only))
+        for edit in pendingStateEdits { edit(&working) }
+        state = working
+        saveState()
         pendingStateEdits = []
         if only == nil {
             outcomes = [:]

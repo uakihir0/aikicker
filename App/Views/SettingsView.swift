@@ -103,8 +103,6 @@ struct SettingsView: View {
                 Toggle("通知", isOn: $model.prefs.systemNotifications)
                 Toggle("ログイン時に起動", isOn: $launchAtLogin)
                     .onChange(of: launchAtLogin) { _, v in if model.launchAtLogin != v { model.launchAtLogin = v } }
-                Toggle("ドライラン", isOn: $model.prefs.dryRun)
-                    .help("Devin に送らず、判断だけ行います")
                 LabeledContent("データの場所") {
                     Button("Finder で表示") { NSWorkspace.shared.activateFileViewerSelecting([AppPaths.config]) }
                 }

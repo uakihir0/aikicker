@@ -39,8 +39,6 @@ public enum SecretKey: String, CaseIterable, Sendable, Identifiable {
 public struct AppPreferences: Codable, Equatable, Sendable {
     /// Minutes between ticks.
     public var intervalMinutes: Double = 15
-    /// Evaluate and decide, but do not message Devin or Discord, and do not save state.
-    public var dryRun = false
     /// Start watching when the app launches.
     public var watchOnLaunch = true
     /// Show macOS notifications for escalations and goal announcements.
@@ -48,11 +46,10 @@ public struct AppPreferences: Codable, Equatable, Sendable {
 
     public init() {}
 
-    enum CodingKeys: String, CodingKey { case intervalMinutes, dryRun, watchOnLaunch, systemNotifications }
+    enum CodingKeys: String, CodingKey { case intervalMinutes, watchOnLaunch, systemNotifications }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         intervalMinutes = try c.decodeIfPresent(Double.self, forKey: .intervalMinutes) ?? 15
-        dryRun = try c.decodeIfPresent(Bool.self, forKey: .dryRun) ?? false
         watchOnLaunch = try c.decodeIfPresent(Bool.self, forKey: .watchOnLaunch) ?? true
         systemNotifications = try c.decodeIfPresent(Bool.self, forKey: .systemNotifications) ?? true
     }

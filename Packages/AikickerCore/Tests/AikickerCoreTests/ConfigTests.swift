@@ -110,7 +110,7 @@ import Testing
         let cfg = try SettingsIO.decodeConfig(yaml: sample)
         var app = AppPreferences()
         app.intervalMinutes = 5
-        app.dryRun = true
+        app.watchOnLaunch = false
         var ts = TargetState()
         ts.sessionId = "abc"
         ts.kicks = 2

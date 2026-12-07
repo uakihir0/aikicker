@@ -75,18 +75,6 @@ struct WatcherPanel: View {
                 }
                 Spacer()
                 HStack(spacing: 10) {
-                    // Same size and shape for all three; prominent (filled) means "on".
-                    if model.prefs.dryRun {
-                        panelButton("ドライラン", "testtube.2") { model.prefs.dryRun = false }
-                            .buttonStyle(.glassProminent)
-                            .tint(.orange)
-                            .help("ドライラン中: Devin には送りません。押すとオフ")
-                    } else {
-                        panelButton("ドライラン", "testtube.2") { model.prefs.dryRun = true }
-                            .buttonStyle(.glass)
-                            .help("Devin に送らず、判断だけ行います")
-                    }
-
                     panelButton("今すぐ実行", "arrow.clockwise") { model.runNow() }
                         .buttonStyle(.glass)
                         .disabled(model.isTicking)
@@ -119,7 +107,6 @@ struct WatcherPanel: View {
             parts.append("次回まで \(s / 60):\(String(format: "%02d", s % 60))")
         }
         if let last = model.lastTickAt { parts.append("前回 \(last.formatted(date: .omitted, time: .shortened))") }
-        if model.prefs.dryRun { parts.append("ドライラン") }
         if let p = model.lastTickProblem { parts.append("⚠︎ \(p)") }
         return parts.joined(separator: " · ")
     }
@@ -152,16 +139,14 @@ struct SummaryStrip: View {
 
     var body: some View {
         let working = rows.filter { $0.outcome?.session?.status == "running" && ($0.outcome?.session?.statusDetail ?? "working") == "working" }.count
-        let kicks = rows.filter { $0.outcome?.action == .kick }
-        let kicked = kicks.count
-        let dry = kicks.contains { $0.outcome?.dryRun == true }
+        let kicked = rows.filter { $0.outcome?.action == .kick }.count
         let attention = rows.filter(\.needsAttention).count
         let resting = rows.filter { $0.outcome?.session?.status == "suspended" }.count
         HStack(spacing: 10) {
             chip("\(rows.count)", "セッション", "scope", .accentColor)
             chip("\(working)", "作業中", "hammer.fill", .green)
             chip("\(resting)", "休止中", "moon.zzz.fill", .indigo)
-            chip("\(kicked)", dry ? "起こす予定" : "起こした", dry ? "bolt" : "bolt.fill", dry ? .orange : .yellow)
+            chip("\(kicked)", "起こした", "bolt.fill", .yellow)
             chip("\(attention)", "要対応", "exclamationmark.triangle.fill", attention > 0 ? .red : .secondary)
             Spacer()
         }
@@ -216,7 +201,7 @@ struct TargetCard: View {
 
                 if let a = notableAction {
                     HStack(spacing: 8) {
-                        StatusPill(style: Present.action(o), compact: true)
+                        StatusPill(style: Present.action(a), compact: true)
                         if a == .escalate || a == .error, let reason = o?.reason {
                             Text(reason).font(.callout).lineLimit(2).foregroundStyle(.primary.opacity(0.85))
                         }

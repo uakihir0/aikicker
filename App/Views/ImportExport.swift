@@ -74,7 +74,7 @@ struct BundleSummary: View {
                 row("clock.arrow.circlepath", "状態", replacing ? "なし（変更しない）" : "なし", missing: true)
             }
             if let a = bundle.app {
-                row("gearshape", "アプリの設定", "確認 \(formatMinutes(a.intervalMinutes))ごと\(a.dryRun ? " · ドライラン" : "")")
+                row("gearshape", "アプリの設定", "確認 \(formatMinutes(a.intervalMinutes))ごと")
             }
         }
     }

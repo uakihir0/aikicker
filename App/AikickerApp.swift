@@ -37,7 +37,6 @@ struct AikickerApp: App {
                 Button("今すぐ実行") { model.runNow() }
                     .keyboardShortcut("r")
                     .disabled(model.isTicking)
-                Toggle("ドライラン", isOn: $model.prefs.dryRun)
             }
         }
 

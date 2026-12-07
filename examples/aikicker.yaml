@@ -88,3 +88,11 @@ targets:
       tags: ["aikicker:checkout-v2"]
     policy:
       onSessionEnded: create
+
+# Instead of (or in addition to) listing targets, watch every non-archived
+# session that matches a rule. Sessions are re-discovered on every tick.
+discover:
+  - titlePrefix: "[yolo]"           # title starts with this (case-sensitive)
+    repos: [acme/api, acme/web]     # the session opened a PR in any of these
+    policy:                         # layered over defaults.policy
+      keepAlive: true

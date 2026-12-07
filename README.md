@@ -13,7 +13,7 @@
 ```
 watch (ローカル) / cron ──▶ 1 回分の監視 (tick)
                             │
-                            ├─ 1. セッション特定 (sessionId 固定 or タグで最新を検索)
+                            ├─ 1. セッション特定 (sessionId 固定 / タグで最新を検索 / discover の条件に合うものを全部)
                             ├─ 2. エスカレーション中なら Discord スレッドの返信を回収 → Devin へ転送
                             ├─ 3. ゴール判定 (pr / ci / file / command → 全部通ったら llm)
                             ├─ 4. 判断 (下表)
@@ -173,6 +173,28 @@ Devin の API ではセッションの「ピン留め」を取得できないの
 - 書かない場合は `devin.tags`（既定は `aikicker:<name>`）が全部付いた、アーカイブされていない最新のセッションを使います。Devin 側でセッションにタグを付けておいてください
 - `policy.onSessionEnded: create` にすると、セッションがない・終了した場合に新しいセッションを作ります（同じタグ付き、`maxSessions` 回まで）。プロンプトは `devin.prompt`、省略時はゴールとチェックから自動生成します
 
+### 条件に合うセッションを自動で監視する（discover）
+
+`targets` にセッションを 1 つずつ書く代わりに、`discover` に条件を書くと、毎回の実行でアーカイブされていないセッションを一覧して、条件に合うものをすべて監視します。新しく作ったセッションも、条件に合えば次の実行から自動で対象になります。
+
+```yaml
+defaults:
+  policy:
+    keepAlive: true        # discover のターゲットにも defaults.policy が効く
+discover:
+  - titlePrefix: "[yolo]"                       # タイトルがこの文字列で始まる（大文字小文字を区別）
+    repos: [uakihir0/svai, uakihir0/ovelo]      # このどれかのリポジトリで作業している
+    # policy: { stallMinutes: 30 }              # このルールだけのポリシー（任意）
+```
+
+- 書いた条件をすべて満たすセッションが対象です（`titlePrefix` と `repos` のどちらか一方だけでも可）。`repos` は「どれか 1 つを含む」です
+- Devin の API はセッションのリポジトリを返さないので、**セッションが作った PR の URL からリポジトリを判定**します。PR をまだ 1 つも作っていないセッションは、最初の PR ができるまで `repos` の条件に合いません
+- ターゲット名はタイトルから prefix を除いたものです（`[yolo]ovelo1` → `ovelo1`）。名前が重なったらセッション ID の先頭を付けます。state にすでにそのセッションの記録があれば、その名前を使い続けます（タイトルを変えても kick 回数などは引き継がれます）
+- ターゲットの `repos` は、そのセッションが PR を作ったリポジトリ全部です。ゴールは `session` チェック（セッションのやり取りで判定）です
+- `targets` で `sessionId` を固定したセッションは、`targets` 側の設定を優先します
+- `onSessionEnded: create` は使えません（作ったセッションのタイトルが条件に合わないため）
+- セッションの一覧は最大 1,000 件（100 件 × 10 ページ）まで見ます
+
 ### LLM（OpenCode Go）
 
 `llm` チェックと `waiting_for_user` の判定には OpenCode Go を使います。OpenAI 互換の Chat Completions エンドポイント（`https://opencode.ai/inference/go/openai/v1`）を呼びます。
@@ -301,4 +323,5 @@ pnpm test
 
 - 対応エージェントは今のところ Devin のみ（`src/devin/` と同じインターフェースで他のエージェントも追加できる構成にしています）
 - `findLatestSession` はタグで絞り込んだ一覧（最大 5 ページ）から探します。古いセッションを監視する場合は `sessionId` で固定してください
+- `discover` はリポジトリを PR の URL から判定するので、PR をまだ作っていないセッションは `repos` の条件では見つかりません
 - `actions/cache` は 7 日間アクセスがないと消えます。cron が止まっていた期間が長いと state がリセットされます（kick 回数・エスカレーション状態・達成済みの記録が初期化されます。達成済みのターゲットは再判定され、もう一度達成通知が出ます）

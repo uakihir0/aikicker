@@ -7,10 +7,15 @@ public func sessionRepos(_ session: DevinSession) -> [String] {
 }
 
 public func matchesRule(_ rule: DiscoverRule, _ session: DevinSession) -> Bool {
-    if let prefix = rule.titlePrefix, !(session.title ?? "").hasPrefix(prefix) { return false }
-    if let repos = rule.repos {
-        let have = Set(sessionRepos(session).map { $0.lowercased() })
-        if !repos.contains(where: { have.contains($0.lowercased()) }) { return false }
+    matchesRule(rule, title: session.title, repos: sessionRepos(session))
+}
+
+/// Same as `matchesRule(_:_:)`, from a session's title and repositories.
+public func matchesRule(_ rule: DiscoverRule, title: String?, repos: [String]) -> Bool {
+    if let prefix = rule.titlePrefix, !(title ?? "").hasPrefix(prefix) { return false }
+    if let wanted = rule.repos {
+        let have = Set(repos.map { $0.lowercased() })
+        if !wanted.contains(where: { have.contains($0.lowercased()) }) { return false }
     }
     return true
 }

@@ -90,10 +90,15 @@ struct SettingsView: View {
             }
 
             Section("アプリ") {
-                Picker("チェックの間隔", selection: $model.prefs.intervalMinutes) {
+                Picker(selection: $model.prefs.intervalMinutes) {
                     ForEach([1.0, 2, 5, 10, 15, 30, 60, 120], id: \.self) { Text(formatMinutes($0)).tag($0) }
                     if ![1.0, 2, 5, 10, 15, 30, 60, 120].contains(model.prefs.intervalMinutes) {
                         Text(formatMinutes(model.prefs.intervalMinutes)).tag(model.prefs.intervalMinutes)
+                    }
+                } label: {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("状態を確認する頻度")
+                        Text("全セッション共通。何分止まったら起こすかは、各ルール・ターゲットのポリシーで決まります").font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 Toggle("起動したら監視を始める", isOn: $model.prefs.watchOnLaunch)

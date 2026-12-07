@@ -25,6 +25,8 @@ struct TargetRow: Identifiable, Equatable {
     var enabled: Bool
     var outcome: TargetOutcome?
     var state: TargetState?
+    /// The policy from the saved settings (so edits show up before the next check).
+    var policy: Policy?
 
     var needsAttention: Bool { state?.escalation != nil || outcome?.action == .escalate || outcome?.action == .error }
 }
@@ -87,6 +89,7 @@ final class AppModel {
     }
 
     private var watchTask: Task<Void, Never>?
+    private var lastTickStartedAt: Date?
     private var pendingStateEdits: [(inout EngineState) -> Void] = []
     private var githubTokenCache: String??
     private let logFile = LogFile(url: AppPaths.log)
@@ -134,14 +137,18 @@ final class AppModel {
     var rows: [TargetRow] {
         var out: [TargetRow] = []
         var seen = Set<String>()
+        let resolved = resolvedSaved
         for t in savedConfig.targets where !t.name.isEmpty {
             seen.insert(t.name)
-            out.append(TargetRow(name: t.name, configured: true, discovered: false, enabled: t.enabled, outcome: outcomes[t.name], state: state.targets[t.name]))
+            out.append(TargetRow(name: t.name, configured: true, discovered: false, enabled: t.enabled, outcome: outcomes[t.name],
+                                 state: state.targets[t.name], policy: resolved?.targets.first { $0.name == t.name }?.policy))
         }
         for name in outcomeOrder where !seen.contains(name) && name != "discover" {
             guard let o = outcomes[name], o.discovered else { continue }
             seen.insert(name)
-            out.append(TargetRow(name: name, configured: false, discovered: true, enabled: true, outcome: o, state: state.targets[name]))
+            let rule = resolved?.discover.first { matchesRule($0, title: o.session?.title, repos: o.repos) }
+            out.append(TargetRow(name: name, configured: false, discovered: true, enabled: true, outcome: o,
+                                 state: state.targets[name], policy: rule?.policy ?? o.policy))
         }
         return out
     }
@@ -263,9 +270,12 @@ final class AppModel {
         log(isTicking ? "stopping after the current tick" : "stopped")
     }
 
+    /// A new interval counts from the start of the last check (or now), like the regular schedule.
     private func rescheduleIfWatching() {
         guard isWatching else { return }
         watchTask?.cancel()
+        nextTickAt = max((lastTickStartedAt ?? Date()).addingTimeInterval(prefs.intervalMinutes * 60), Date())
+        if let next = nextTickAt { log("check interval changed to \(formatMinutes(prefs.intervalMinutes)); next tick at \(next.formatted(date: .omitted, time: .standard))") }
         scheduleLoop(runNow: false)
     }
 
@@ -277,6 +287,7 @@ final class AppModel {
                 if first || self.nextTickAt.map({ Date() >= $0 }) ?? true {
                     first = false
                     let started = Date()
+                    self.lastTickStartedAt = started
                     // Run the tick in its own task so stopping never interrupts it halfway.
                     await Task { await self.tick() }.value
                     self.nextTickAt = max(started.addingTimeInterval(self.prefs.intervalMinutes * 60), Date())

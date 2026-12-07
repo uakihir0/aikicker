@@ -74,6 +74,8 @@ public struct TargetOutcome: Codable, Equatable, Sendable, Identifiable {
     public var repos: [String]
     public var discovered: Bool
     public var checks: [CheckResult]
+    /// The policy the decision was made with (nil for discovery errors).
+    public var policy: Policy?
     public var at: Date
     public var dryRun: Bool
 
@@ -93,7 +95,7 @@ public func runOnce(_ config: ResolvedConfig, state: inout EngineState, deps: En
             let reason = "session discovery failed: \(error.localizedDescription)"
             deps.log("[discover] error: \(reason)")
             outcomes.append(TargetOutcome(target: "discover", action: .error, reason: reason, session: nil, repos: [],
-                                          discovered: true, checks: [], at: deps.now(), dryRun: options.dryRun))
+                                          discovered: true, checks: [], policy: nil, at: deps.now(), dryRun: options.dryRun))
         }
     }
 
@@ -106,7 +108,7 @@ public func runOnce(_ config: ResolvedConfig, state: inout EngineState, deps: En
             outcome = try await processTarget(target, &ts, state, deps, options)
         } catch {
             outcome = TargetOutcome(target: target.name, action: .error, reason: error.localizedDescription, session: nil,
-                                    repos: target.repos, discovered: target.discovered, checks: [], at: deps.now(), dryRun: options.dryRun)
+                                    repos: target.repos, discovered: target.discovered, checks: [], policy: target.policy, at: deps.now(), dryRun: options.dryRun)
         }
         ts.lastCheckedAt = deps.now().isoString
         ts.lastSummary = "\(outcome.action.rawValue): \(outcome.reason)"
@@ -125,7 +127,7 @@ private func processTarget(_ target: Target, _ ts: inout TargetState, _ all: Eng
     let dry = opts.dryRun
     func out(_ action: ActionKind, _ reason: String, _ session: DevinSession?, _ checks: [CheckResult] = []) -> TargetOutcome {
         TargetOutcome(target: target.name, action: action, reason: reason, session: session.map(SessionSnapshot.init),
-                      repos: target.repos, discovered: target.discovered, checks: checks, at: now, dryRun: dry)
+                      repos: target.repos, discovered: target.discovered, checks: checks, policy: target.policy, at: now, dryRun: dry)
     }
 
     if !target.enabled { return out(.skip, "target disabled", nil) }

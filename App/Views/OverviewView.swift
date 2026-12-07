@@ -71,6 +71,7 @@ struct WatcherPanel: View {
                     TimelineView(.periodic(from: .now, by: 1)) { _ in
                         Text(statusLine).font(.callout).foregroundStyle(.secondary).monospacedDigit()
                     }
+                    .help("全セッションの状態を確認する頻度は「設定 → アプリ」で変えられます。起こすまでの時間はセッションごとのポリシーで決まります。")
                 }
                 Spacer()
                 HStack(spacing: 10) {
@@ -112,7 +113,6 @@ struct WatcherPanel: View {
             let s = max(0, Int(next.timeIntervalSinceNow))
             parts.append("次のチェックまで \(s / 60):\(String(format: "%02d", s % 60))")
         }
-        parts.append("間隔 \(formatMinutes(model.prefs.intervalMinutes))")
         if let last = model.lastTickAt { parts.append("前回 \(last.formatted(date: .omitted, time: .shortened))") }
         if model.prefs.dryRun { parts.append("ドライラン") }
         if let p = model.lastTickProblem { parts.append("⚠︎ \(p)") }
@@ -211,6 +211,21 @@ struct TargetCard: View {
 
                 if let repos = o?.repos, !repos.isEmpty {
                     FlowLayout(spacing: 6) { ForEach(repos, id: \.self) { RepoChip(repo: $0) } }
+                }
+
+                if let p = row.policy ?? o?.policy {
+                    HStack(spacing: 12) {
+                        Label("\(formatMinutes(p.stallMinutes))動きがなければ起こす", systemImage: "hourglass")
+                            .help("作業中のまま活動がない時間がこれを超えたら kick します（停止・休止しているセッションは次のチェックで起こします）")
+                        Label("kick は \(formatMinutes(p.kickCooldownMinutes))あける", systemImage: "bolt.badge.clock")
+                            .help("Devin が前回の kick に返事をしていない間は、これだけ間をあけます")
+                        if p.keepAlive {
+                            Label("止めない", systemImage: "infinity").help("keepAlive: 完了しても・人が止めても起こし続けます")
+                        }
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
                 }
 
                 HStack(spacing: 14) {

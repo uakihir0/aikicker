@@ -75,35 +75,40 @@ struct WatcherPanel: View {
                 }
                 Spacer()
                 HStack(spacing: 10) {
-                    Toggle(isOn: $model.prefs.dryRun) {
-                        Label("ドライラン", systemImage: "testtube.2")
+                    // Same size and shape for all three; prominent (filled) means "on".
+                    if model.prefs.dryRun {
+                        panelButton("ドライラン", "testtube.2") { model.prefs.dryRun = false }
+                            .buttonStyle(.glassProminent)
+                            .tint(.orange)
+                            .help("ドライラン中: Devin には送りません。押すとオフ")
+                    } else {
+                        panelButton("ドライラン", "testtube.2") { model.prefs.dryRun = true }
+                            .buttonStyle(.glass)
+                            .help("Devin に送らず、判断だけ行います")
                     }
-                    .toggleStyle(.button)
-                    .buttonStyle(.glass)
-                    .help("Devin に送らず、判断だけ行います")
 
-                    Button {
-                        model.runNow()
-                    } label: {
-                        Label("今すぐ実行", systemImage: "arrow.clockwise")
-                    }
-                    .buttonStyle(.glass)
-                    .disabled(model.isTicking)
-                    .keyboardShortcut("r", modifiers: .command)
+                    panelButton("今すぐ実行", "arrow.clockwise") { model.runNow() }
+                        .buttonStyle(.glass)
+                        .disabled(model.isTicking)
+                        .keyboardShortcut("r", modifiers: .command)
 
-                    Button {
+                    panelButton(model.isWatching ? "停止" : "監視を開始", model.isWatching ? "stop.fill" : "play.fill") {
                         model.isWatching ? model.stopWatching() : model.startWatching()
-                    } label: {
-                        Label(model.isWatching ? "停止" : "監視を開始", systemImage: model.isWatching ? "stop.fill" : "play.fill")
-                            .frame(minWidth: 96)
                     }
                     .buttonStyle(.glassProminent)
                     .tint(model.isWatching ? .red : .accentColor)
-                    .controlSize(.large)
                 }
+                .controlSize(.large)
             }
             .padding(20)
             .glassEffect(.regular.tint((model.isWatching ? Color.green : Color.gray).opacity(0.10)), in: .rect(cornerRadius: 28))
+        }
+    }
+
+    private func panelButton(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+                .frame(minWidth: 104)
         }
     }
 

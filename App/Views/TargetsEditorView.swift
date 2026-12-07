@@ -1,64 +1,6 @@
 import AikickerCore
 import SwiftUI
 
-struct TargetsEditorView: View {
-    @Environment(AppModel.self) private var model
-    @State private var selected: TargetConfig.ID?
-
-    var body: some View {
-        @Bindable var model = model
-        HStack(spacing: 0) {
-            VStack(spacing: 0) {
-                List(selection: $selected) {
-                    ForEach(model.config.targets) { t in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(t.name.isEmpty ? "（名前なし）" : t.name).font(.body.weight(.medium))
-                            Text(t.repos.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        }
-                        .opacity(t.enabled ? 1 : 0.5)
-                        .tag(t.id)
-                    }
-                    .onMove { model.config.targets.move(fromOffsets: $0, toOffset: $1) }
-                }
-                .scrollContentBackground(.hidden)
-                HStack {
-                    Button {
-                        var t = TargetConfig(name: "target\(model.config.targets.count + 1)")
-                        t.repos = []
-                        model.config.targets.append(t)
-                        selected = t.id
-                    } label: { Image(systemName: "plus") }
-                    Button {
-                        model.config.targets.removeAll { $0.id == selected }
-                        selected = model.config.targets.first?.id
-                    } label: { Image(systemName: "minus") }
-                    .disabled(selected == nil)
-                    Spacer()
-                }
-                .buttonStyle(.glass)
-                .padding(10)
-            }
-            .frame(width: 240)
-            .glassEffect(.regular, in: .rect(cornerRadius: 20))
-            .padding([.leading, .vertical], 16)
-
-            Group {
-                if let i = model.config.targets.firstIndex(where: { $0.id == selected }) {
-                    TargetForm(target: $model.config.targets[i])
-                } else {
-                    EmptyStateView(title: "ターゲットを選んでください", symbol: "scope",
-                                   message: "Devin のセッションを ID かタグで指定して監視します。条件でまとめて監視するなら「自動検出」を使います。")
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .pageBackground()
-        .safeAreaInset(edge: .bottom) { SaveBar() }
-        .navigationTitle("ターゲット")
-        .onAppear { if selected == nil { selected = model.config.targets.first?.id } }
-    }
-}
-
 struct TargetForm: View {
     @Binding var target: TargetConfig
     @Environment(AppModel.self) private var model

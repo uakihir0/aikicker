@@ -27,7 +27,7 @@ struct OverviewView: View {
                             title: model.savedConfig.discover.isEmpty ? "監視対象がありません" : "まだセッションが見つかっていません",
                             symbol: "scope",
                             message: model.savedConfig.discover.isEmpty
-                                ? "「ターゲット」でセッションを追加するか、「自動検出」でルールを作ってください。"
+                                ? "「監視対象」でセッションを指定するか、自動検出のルールを作ってください。"
                                 : "「今すぐ実行」で自動検出ルールに合うセッションを探します。"
                         )
                         .frame(maxWidth: .infinity, minHeight: 220)

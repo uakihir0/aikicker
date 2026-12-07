@@ -30,13 +30,12 @@ struct TargetRow: Identifiable, Equatable {
 }
 
 enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
-    case overview, targets, discover, settings, transfer, activity
+    case overview, watchList, settings, transfer, activity
     var id: String { rawValue }
     var title: String {
         switch self {
         case .overview: "モニター"
-        case .targets: "ターゲット"
-        case .discover: "自動検出"
+        case .watchList: "監視対象"
         case .settings: "設定"
         case .transfer: "移行"
         case .activity: "アクティビティ"
@@ -45,8 +44,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
     var symbol: String {
         switch self {
         case .overview: "gauge.with.dots.needle.67percent"
-        case .targets: "scope"
-        case .discover: "sparkle.magnifyingglass"
+        case .watchList: "scope"
         case .settings: "gearshape"
         case .transfer: "arrow.left.arrow.right.square"
         case .activity: "list.bullet.rectangle"

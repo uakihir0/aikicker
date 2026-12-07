@@ -249,7 +249,8 @@ struct TokenListEditor: View {
                     }
                 }
                 HStack {
-                    TextField(placeholder, text: $draft)
+                    TextField("", text: $draft, prompt: Text(placeholder))
+                        .labelsHidden()
                         .textFieldStyle(.roundedBorder)
                         .onSubmit(add)
                     Button("追加", action: add).disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)

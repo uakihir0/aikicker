@@ -12,11 +12,8 @@ struct ContentView: View {
                 Section {
                     ForEach([SidebarItem.overview]) { item in sidebarRow(item) }
                 }
-                Section("監視対象") {
-                    ForEach([SidebarItem.targets, .discover]) { item in sidebarRow(item) }
-                }
-                Section("設定") {
-                    ForEach([SidebarItem.settings, .transfer, .activity]) { item in sidebarRow(item) }
+                Section {
+                    ForEach([SidebarItem.watchList, .settings, .transfer, .activity]) { item in sidebarRow(item) }
                 }
             }
             .navigationSplitViewColumnWidth(min: 190, ideal: 210)
@@ -27,8 +24,7 @@ struct ContentView: View {
                 } else {
                     switch model.selection ?? .overview {
                     case .overview: OverviewView()
-                    case .targets: TargetsEditorView()
-                    case .discover: DiscoverEditorView()
+                    case .watchList: WatchListView()
                     case .settings: SettingsView()
                     case .transfer: TransferView()
                     case .activity: ActivityView()
@@ -68,8 +64,7 @@ struct ContentView: View {
     private func badge(_ item: SidebarItem) -> Int {
         switch item {
         case .overview: model.rows.filter(\.needsAttention).count
-        case .targets: model.config.targets.count
-        case .discover: model.config.discover.count
+        case .watchList: model.config.targets.count + model.config.discover.count
         default: 0
         }
     }

@@ -1,62 +1,6 @@
 import AikickerCore
 import SwiftUI
 
-struct DiscoverEditorView: View {
-    @Environment(AppModel.self) private var model
-    @State private var selected: DiscoverRuleConfig.ID?
-
-    var body: some View {
-        @Bindable var model = model
-        HStack(spacing: 0) {
-            VStack(spacing: 0) {
-                List(selection: $selected) {
-                    ForEach(model.config.discover) { r in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(r.titlePrefix.nonEmpty.map { "「\($0)」で始まる" } ?? "タイトル条件なし").font(.body.weight(.medium))
-                            Text((r.repos ?? []).joined(separator: ", ").nonEmpty ?? "リポジトリ条件なし")
-                                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        }
-                        .tag(r.id)
-                    }
-                }
-                .scrollContentBackground(.hidden)
-                HStack {
-                    Button {
-                        let r = DiscoverRuleConfig(titlePrefix: "[yolo]")
-                        model.config.discover.append(r)
-                        selected = r.id
-                    } label: { Image(systemName: "plus") }
-                    Button {
-                        model.config.discover.removeAll { $0.id == selected }
-                        selected = model.config.discover.first?.id
-                    } label: { Image(systemName: "minus") }
-                    .disabled(selected == nil)
-                    Spacer()
-                }
-                .buttonStyle(.glass)
-                .padding(10)
-            }
-            .frame(width: 240)
-            .glassEffect(.regular, in: .rect(cornerRadius: 20))
-            .padding([.leading, .vertical], 16)
-
-            Group {
-                if let i = model.config.discover.firstIndex(where: { $0.id == selected }) {
-                    RuleForm(rule: $model.config.discover[i])
-                } else {
-                    EmptyStateView(title: "ルールがありません", symbol: "sparkle.magnifyingglass",
-                                   message: "タイトルの先頭やリポジトリでセッションを選び、合うものをすべて自動で監視します。")
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .pageBackground()
-        .safeAreaInset(edge: .bottom) { SaveBar() }
-        .navigationTitle("自動検出")
-        .onAppear { if selected == nil { selected = model.config.discover.first?.id } }
-    }
-}
-
 struct RuleForm: View {
     @Binding var rule: DiscoverRuleConfig
     @Environment(AppModel.self) private var model

@@ -1,23 +1,101 @@
 # aikicker
 
-クラウドで動く AI Coding Agent を見張って、止まっていたら動かし直し、本当に人間の判断が必要なときだけエスカレーションするツールです。現時点の対応エージェントは **Devin** です（v3 Organization API）。
+クラウドで動く AI Coding Agent を見張って、止まっていたら動かし直し、本当に人間の判断が必要なときだけエスカレーションする macOS アプリです。現時点の対応エージェントは **Devin** です（v3 Organization API）。
 
-- 監視するセッションとリポジトリ（必要ならゴール）を YAML に宣言的に書く。ゴールを書かなければ、セッションのやり取りから「Devin が完了と言っていて、続きの作業が残っていないか」を判定する
-- 定期実行（ローカルの `watch` コマンド、または GitHub Actions の cron）ごとに、ゴールの達成状況と Devin セッションの状態を確認する
+- 監視するセッションを、セッション ID・タグ・条件（タイトルの先頭やリポジトリ）で指定する。ゴールを書かなければ、セッションのやり取りから「Devin が完了と言っていて、続きの作業が残っていないか」を判定する
+- 設定した間隔ごとに、ゴールの達成状況と Devin セッションの状態を確認する
 - 未達のまま止まっていれば Devin にメッセージを送って再開させる（kick）
-- Devin が質問して待っている場合は、LLM（[OpenCode Go](https://opencode.ai/docs/go/)）が「人間が答える必要があるか」を判定する。不要なら LLM が返答して進めさせ、必要なら Discord にエスカレーションする
-- Discord のスレッドに人間が書いた返信は、次の実行で Devin に転送される
+- Devin が質問して待っている場合は、LLM（[OpenCode Go](https://opencode.ai/docs/go/)）が「人間が答える必要があるか」を判定する。不要なら LLM が返答して進めさせ、必要なら Discord や macOS の通知でエスカレーションする
+- Discord のスレッドに人間が書いた返信は、次のチェックで Devin に転送される
+
+## インストール
+
+macOS 26 以降が必要です。
+
+### GitHub Releases からダウンロード
+
+[Releases](https://github.com/uakihir0/aikicker/releases) から最新の `aikicker-<バージョン>.zip` をダウンロードして展開し、`aikicker.app` を「アプリケーション」フォルダに移します。
+
+このビルドは Apple の公証（notarization）を受けていないので、初回は macOS に止められます。次のどちらかで開いてください。
+
+- 一度開こうとしてから「システム設定 → プライバシーとセキュリティ」の下にある「このまま開く」を押す
+- ターミナルで隔離属性を外す: `xattr -dr com.apple.quarantine /Applications/aikicker.app`
+
+### ソースからビルド
+
+Xcode 26 以降と [XcodeGen](https://github.com/yonaskolb/XcodeGen)（`brew install xcodegen`）が必要です。
+
+```sh
+make install   # ビルドして /Applications/aikicker.app に置く
+make run       # ビルドしてその場で起動
+make open      # Xcode で開く（project.yml から Aikicker.xcodeproj を生成）
+make test      # エンジンのテスト
+make icon      # アプリアイコンを作り直す（Scripts/make-icon.swift）
+```
+
+署名は既定でアドホック（このマシンでだけ動く）です。自分の Apple Development 証明書で署名すると、ビルドし直すたびにキーチェーンのアクセス許可を聞かれなくなります。`Config/Signing.local.xcconfig`（git 管理外）を作って次のように書いてください。
+
+```
+AIKICKER_TEAM = <チーム ID>
+AIKICKER_SIGN_IDENTITY = Apple Development
+```
+
+### リリースの作り方
+
+`v` で始まるタグを push すると、GitHub Actions（[.github/workflows/release.yml](.github/workflows/release.yml)）がテスト・ビルドして、zip を添付したリリースを作ります。
+
+```sh
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+Actions の画面から手動で実行すると、リリースは作らずにビルドだけ行い、zip を実行結果（Artifacts）に添付します。
+
+## 使い方
+
+初回起動時に「移行ファイルをインポート」か「新しく作る」を選びます。
+
+| 画面 | 内容 |
+| --- | --- |
+| モニター | 監視の開始・停止、今すぐ実行、ドライラン、次のチェックまでの時間。ターゲットごとのカード（Devin の状態、直近の判断と理由、リポジトリ、PR 数、kick 回数）。カードを開くと完了チェックの結果、記録、操作（今すぐチェック・一時停止・完了にする・エスカレーションを閉じる・記録のリセット・Devin へのメッセージ送信）があります |
+| ターゲット | セッションを ID かタグで指定して監視する。ゴール・チェック・ポリシーもここで編集 |
+| 自動検出 | 条件に合うセッションをまとめて監視するルール。いま一致するセッションのプレビュー付き |
+| 設定 | API キー、Devin、LLM、Discord、既定のポリシー、チェックの間隔、ログイン時の起動など |
+| 移行 | 設定・API キー・監視の状態・アプリの設定をまとめてエクスポート／インポート |
+| アクティビティ | 監視のログ（`~/Library/Application Support/aikicker/activity.log` にも残る） |
+
+- 編集した設定は「保存」（⌘S）するまで監視に使われません。問題がある設定は保存できますが、直すまで監視は実行されません
+- ウインドウを閉じても、メニューバーのアイコンから監視を続けます（状態の確認・今すぐ実行・開始/停止）
+- Mac がスリープしていた間に予定時刻を過ぎた場合は、復帰後すぐに次のチェックを実行します
+- 「ドライラン」は判断だけ行い、Devin や Discord には何も送らず、状態も保存しません
+
+### 移行（エクスポートとインポート）
+
+「移行」画面、ツールバーのボタン、または「File」メニュー（⇧⌘E / ⇧⌘I）から行います。
+
+- **エクスポート**は、この Mac の aikicker をまるごと 1 つの YAML ファイルに書き出します。含まれるのは、設定（ターゲット・自動検出・LLM・Discord・ポリシー）、API キーとトークン、監視の状態（kick 回数・エスカレーション・LLM の判定のキャッシュ）、アプリの設定（間隔など）です。**API キーとトークンがそのまま含まれる**ので、ファイルの扱いに注意してください
+- **インポート**は、エクスポートしたファイルを読み込み、含まれているものをすべて置き換えます。適用する前に、何が置き換わるかを確認する画面が出ます。ファイルに含まれていない項目は今の内容のまま残ります
+
+### データの保存場所
+
+| 内容 | 場所 |
+| --- | --- |
+| 設定 | `~/Library/Application Support/aikicker/config.yaml` |
+| API キーとトークン | ログインキーチェーン（項目名 `aikicker`） |
+| 状態（kick 回数・エスカレーション・判定のキャッシュ） | `~/Library/Application Support/aikicker/state.json` |
+| アプリの設定 | `~/Library/Application Support/aikicker/preferences.json` |
+| ログ | `~/Library/Application Support/aikicker/activity.log` |
 
 ## 仕組み
 
 ```
-watch (ローカル) / cron ──▶ 1 回分の監視 (tick)
-                            │
-                            ├─ 1. セッション特定 (sessionId 固定 / タグで最新を検索 / discover の条件に合うものを全部)
-                            ├─ 2. エスカレーション中なら Discord スレッドの返信を回収 → Devin へ転送
-                            ├─ 3. ゴール判定 (pr / ci / file / command → 全部通ったら llm)
-                            ├─ 4. 判断 (下表)
-                            └─ 5. state を保存 (.aikicker/state.json)
+監視の間隔ごと ──▶ 1 回分の監視 (tick)
+                      │
+                      ├─ 1. セッション特定 (sessionId 固定 / タグで最新を検索 / discover の条件に合うものを全部)
+                      ├─ 2. エスカレーション中なら Discord スレッドの返信を回収 → Devin へ転送
+                      ├─ 3. ゴール判定 (pr / ci / file / command → 全部通ったら llm)
+                      ├─ 4. 判断 (下表)
+                      └─ 5. 状態を保存 (~/Library/Application Support/aikicker/state.json)
 ```
 
 ゴール未達のときの判断:
@@ -44,7 +122,7 @@ watch (ローカル) / cron ──▶ 1 回分の監視 (tick)
 
 ## Discord での返信の流れ
 
-短い間隔で起動する cron でも常駐の `watch` でも同じように動くよう、**Bot トークンで REST API をポーリング**する方式にしています（Gateway 接続や Interactions エンドポイントは不要）。
+**Bot トークンで REST API をポーリング**する方式です（Gateway 接続や Interactions エンドポイントは不要）。
 
 1. エスカレーションのたびに、設定したチャンネルに投稿し、その投稿からスレッドを作る
 2. 次回以降の実行で、そのスレッドの新しいメッセージを読む
@@ -60,9 +138,9 @@ watch (ローカル) / cron ──▶ 1 回分の監視 (tick)
 | `!resume` | 再開する（エスカレーションを閉じ、kick 回数をリセット） |
 | `!done` | ゴール達成扱いにして監視を終える |
 
-返信が Devin に届くまでの遅延は実行間隔（既定 15 分）です。急ぎの場合は Devin の画面で直接答えても構いません。その場合はセッションの状態変化を検知してエスカレーションが自動で閉じます。
+返信が Devin に届くまでの遅延はチェックの間隔（既定 15 分）です。急ぎの場合は Devin の画面で直接答えても構いません。その場合はセッションの状態変化を検知してエスカレーションが自動で閉じます。
 
-Discord を設定しない場合はログ（GitHub Actions のジョブログとジョブサマリー）に出力するだけになります。
+Discord を設定しない場合は、macOS の通知とアプリの「アクティビティ」に出るだけです（アプリの各ターゲットの画面から、一時停止・完了・エスカレーションを閉じる・Devin へのメッセージ送信ができます）。
 
 ### Discord Bot の準備
 
@@ -75,14 +153,14 @@ Discord を設定しない場合はログ（GitHub Actions のジョブログと
 > [!WARNING]
 > `allowedUserIds` を空にすると、スレッドに書き込める人なら誰でも Devin に指示できてしまいます。必ず設定してください。
 
-## 設定ファイル
+## 設定の内容
 
-実際に使う設定はリポジトリ直下の [aikicker.yaml](aikicker.yaml) です（CLI の既定の読み込み先）。全オプションを使った例は [examples/aikicker.yaml](examples/aikicker.yaml) にあります。
+設定は画面から編集します。保存される YAML（エクスポートファイルの先頭部分も同じ形）は次のような構造で、全オプションを使った例は [examples/aikicker.yaml](examples/aikicker.yaml) にあります。
 
 ```yaml
 version: 1
 devin:
-  orgId: org-xxxxxxxx         # または環境変数 DEVIN_ORG_ID
+  orgId: org-xxxxxxxx         # または API キーの DEVIN_ORG_ID
 notify:
   discord:
     channelId: "123456789012345678"
@@ -101,6 +179,8 @@ targets:
           criterion: テーマの選択が永続化され、読み込み時に復元される
     devin:
       tags: ["aikicker:dark-mode"]   # このタグが付いた最新セッションを監視
+discover:
+  - titlePrefix: "[yolo]"            # タイトルが [yolo] で始まるセッションをすべて監視
 ```
 
 ### チェックの種類
@@ -167,7 +247,7 @@ Devin のセッションは複数のリポジトリで PR を作ることがあ�
 
 ### セッションの特定
 
-Devin の API ではセッションの「ピン留め」を取得できないので、監視したいセッションは `aikicker.yaml` に `sessionId` で列挙します。
+Devin の API ではセッションの「ピン留め」を取得できないので、監視したいセッションは「ターゲット」に `sessionId` で登録するか、「自動検出」のルールで選びます。
 
 - `devin.sessionId` を書くとそのセッションに固定されます
 - 書かない場合は `devin.tags`（既定は `aikicker:<name>`）が全部付いた、アーカイブされていない最新のセッションを使います。Devin 側でセッションにタグを付けておいてください
@@ -175,7 +255,7 @@ Devin の API ではセッションの「ピン留め」を取得できないの
 
 ### 条件に合うセッションを自動で監視する（discover）
 
-`targets` にセッションを 1 つずつ書く代わりに、`discover` に条件を書くと、毎回の実行でアーカイブされていないセッションを一覧して、条件に合うものをすべて監視します。新しく作ったセッションも、条件に合えば次の実行から自動で対象になります。
+`targets` にセッションを 1 つずつ書く代わりに、`discover`（アプリの「自動検出」）に条件を書くと、毎回のチェックでアーカイブされていないセッションを一覧して、条件に合うものをすべて監視します。新しく作ったセッションも、条件に合えば次のチェックから自動で対象になります。ルールの画面では、いま一致するセッションを確認できます。
 
 ```yaml
 defaults:
@@ -189,7 +269,7 @@ discover:
 
 - 書いた条件をすべて満たすセッションが対象です（`titlePrefix` と `repos` のどちらか一方だけでも可）。`repos` は「どれか 1 つを含む」です
 - Devin の API はセッションのリポジトリを返さないので、**セッションが作った PR の URL からリポジトリを判定**します。PR をまだ 1 つも作っていないセッションは、最初の PR ができるまで `repos` の条件に合いません
-- ターゲット名はタイトルから prefix を除いたものです（`[yolo]ovelo1` → `ovelo1`）。名前が重なったらセッション ID の先頭を付けます。state にすでにそのセッションの記録があれば、その名前を使い続けます（タイトルを変えても kick 回数などは引き継がれます）
+- ターゲット名はタイトルから prefix を除いたものです（`[yolo]ovelo1` → `ovelo1`）。名前が重なったらセッション ID の先頭を付けます。状態にすでにそのセッションの記録があれば、その名前を使い続けます（タイトルを変えても kick 回数などは引き継がれます）
 - ターゲットの `repos` は、そのセッションが PR を作ったリポジトリ全部です。ゴールは `session` チェック（セッションのやり取りで判定）です
 - `targets` で `sessionId` を固定したセッションは、`targets` 側の設定を優先します
 - `onSessionEnded: create` は使えません（作ったセッションのタイトルが条件に合わないため）
@@ -216,7 +296,7 @@ llm:
 
 ### ポリシー
 
-`defaults.policy` に全体の既定値、各ターゲットの `policy` に上書きを書きます。
+「設定 → 既定のポリシー」に全体の既定値、各ターゲット・自動検出ルールの「ポリシー」に上書きを設定します（YAML では `defaults.policy` と各 `policy`）。
 
 | キー | 既定値 | 意味 |
 | --- | --- | --- |
@@ -238,90 +318,36 @@ llm:
 - メッセージでは直せないもの（セッション終了、クレジット切れ、safe mode の承認待ち）だけは、これまでどおりエスカレーションする
 - **アーカイブしたセッションは起こさない**。セッションを引退させたいときは Devin でアーカイブしてください
 
-## 必要な認証情報
+## 必要な API キー
 
-| 環境変数 | 用途 |
+「設定 → API キーとトークン」で入力します（キーチェーンに保存）。
+
+| 名前 | 用途 |
 | --- | --- |
 | `DEVIN_API_KEY` | Devin の service user のキー（`cog_...`）。セッションの参照・メッセージ送信・作成に使う |
-| `DEVIN_ORG_ID` | Devin の組織 ID（設定ファイルに書く場合は不要） |
+| `DEVIN_ORG_ID` | Devin の組織 ID（設定の `devin.orgId` に書く場合は不要） |
 | `GITHUB_TOKEN` | 対象リポジトリの PR / Checks / Contents の読み取り。未設定なら GitHub CLI のトークン（`gh auth token`）を使う |
-| `OPENCODE_API_KEY` | OpenCode Go の API キー。`llm` チェックと `waiting_for_user` の判定に使う（LLM を呼ぶときだけ必要） |
-| `DISCORD_BOT_TOKEN` | `notify.discord` を設定した場合 |
+| `OPENCODE_API_KEY` | OpenCode Go の API キー。`session` / `llm` チェックと `waiting_for_user` の判定に使う |
+| `DISCORD_BOT_TOKEN` | Discord 通知を設定した場合 |
 
-## 実行
-
-認証情報は `.env` に書きます（`.env.example` をコピーして値を入れる。`.env` は git 管理外）。`pnpm start` は `.env` を自動で読み込みます。
-
-```sh
-pnpm install
-cp .env.example .env   # 値を記入
-pnpm start validate              # aikicker.yaml の検証のみ
-pnpm start run --dry-run         # 判定だけ行い、Devin/Discord には何も送らない
-pnpm start run                   # 1 回分の監視を実行
-pnpm start run -t dark-mode      # 特定のターゲットだけ
-```
-
-Node.js 24 以上が必要です（TypeScript をビルドせずに Node の型除去機能で直接実行します）。いずれかのターゲットでエラーが起きると終了コード 1 を返します。
-
-### ローカルで定期実行する（watch）
-
-よく使う操作は `Makefile` にまとめてあります（`make help` で一覧）。
-
-```sh
-make start      # バックグラウンドで監視を開始（5 分ごと、ログは .aikicker/watch.log）
-make status     # 動いているかと直近のログ
-make logs       # ログを追いかける
-make stop       # 止める（実行中の tick を終えてから）
-make restart    # 再起動（コードや .env を変えたとき）
-make run        # 今すぐ 1 回だけ実行
-make dry-run    # 判定だけ（Devin には送らない）
-make start INTERVAL=10m   # 間隔を変える
-```
-
-`make` を使わない場合は次のとおりです。
-
-```sh
-pnpm watch                  # 今すぐ 1 回実行し、以後 15 分ごとに実行（Ctrl-C で停止）
-pnpm watch -i 30m           # 間隔を変える（90s / 15m / 1h / 1h30m など。最短 1m）
-pnpm watch --dry-run        # 判定だけを定期的に行う
-pnpm watch 2>&1 | tee -a .aikicker/watch.log   # ログをファイルにも残す
-```
-
-- 間隔は各 tick の開始時刻から数えます。tick が間隔より長くかかったときは、終わり次第すぐ次を実行します
-- `aikicker.yaml` は tick のたびに読み直すので、ターゲットの追加やゴールの変更は再起動なしで反映されます。設定に誤りがあるとその tick はエラーをログに出してスキップし、次の tick でまた読み直します。`.env` は起動時にしか読まないので、認証情報を変えたら再起動してください
-- Ctrl-C（SIGINT / SIGTERM）を受けると、実行中の tick を最後まで終えて state を保存してから止まります。もう一度押すと即座に終了します
-- Mac がスリープしていた間に予定時刻を過ぎた場合は、復帰後すぐに次の tick を実行します
-- ターミナルを閉じても動かし続けたいときは、バックグラウンドで起動してログをファイルに出す: `nohup node --env-file-if-exists=.env src/cli.ts watch -i 5m >> .aikicker/watch.log 2>&1 &`。止めるときは `pkill -f "cli.ts watch"`（SIGTERM なので実行中の tick を終えてから止まる）、ログは `tail -f .aikicker/watch.log`
-- `watch` と `run` は state ファイルのロック（`.aikicker/state.json.lock`）を取るので、同じ state に対して 2 つ同時には動きません。`watch` 中に `run` を実行するとエラーで止まります。異常終了で残ったロックは、次の起動時に自動で引き継ぎます
-
-### GitHub Actions で定期実行する（任意）
-
-ローカルで動かさずに GitHub Actions で回すこともできます。ローカルの `watch` と同時に使うと state が別々になり、同じセッションに二重に kick してしまうので、どちらか一方にしてください。
-
-このリポジトリ自体に設定（[aikicker.yaml](aikicker.yaml)）とワークフロー（[.github/workflows/aikicker.yml](.github/workflows/aikicker.yml)）を置いて運用します。
-
-1. リポジトリの Settings → Secrets and variables → Actions に登録する
-   - Secrets: `DEVIN_API_KEY`、`OPENCODE_API_KEY`、`DISCORD_BOT_TOKEN`（Discord を使う場合）、`AIKICKER_GITHUB_TOKEN`（他のリポジトリを監視する場合）
-   - Variables: `DEVIN_ORG_ID`、`AIKICKER_ENABLED=true`
-2. `aikicker.yaml` にターゲットを書いて push する
-
-- `AIKICKER_ENABLED` が `true` でない間は、ジョブは実行されません（secrets を登録する前に cron が失敗し続けないため）
-- 15 分ごとに 1 回実行し、`concurrency` で同時実行を防ぎます。手動実行（workflow_dispatch）では `dry_run` を選べます
-- state（kick 回数、エスカレーション中のスレッド、Discord の既読位置）は `actions/cache` で次の実行に引き継ぎます
-- 結果はジョブサマリーに表で出ます
-- 既定の `GITHUB_TOKEN` はこのリポジトリしか読めません。監視対象のリポジトリの PR / Checks / Contents を読める fine-grained PAT か GitHub App のトークンを `AIKICKER_GITHUB_TOKEN` に設定してください
-- このリポジトリを public にすると、設定（監視対象のリポジトリ名など）とジョブサマリー（判定理由）が公開されます
+`command` チェックはログインシェル（`$SHELL -l -c`）で実行するので、ターミナルと同じ PATH が使えます。
 
 ## 開発
 
+```
+App/                      SwiftUI アプリ（画面、監視のスケジュール、キーチェーン、インポート/エクスポート）
+Packages/AikickerCore/    監視エンジン（設定、Devin / GitHub / OpenCode Go / Discord クライアント、判定、状態）
+project.yml               XcodeGen のプロジェクト定義
+```
+
 ```sh
-pnpm typecheck
-pnpm test
+make test      # = cd Packages/AikickerCore && swift test
+make open      # Xcode で開く
 ```
 
 ## 制限事項・今後
 
-- 対応エージェントは今のところ Devin のみ（`src/devin/` と同じインターフェースで他のエージェントも追加できる構成にしています）
-- `findLatestSession` はタグで絞り込んだ一覧（最大 5 ページ）から探します。古いセッションを監視する場合は `sessionId` で固定してください
-- `discover` はリポジトリを PR の URL から判定するので、PR をまだ作っていないセッションは `repos` の条件では見つかりません
-- `actions/cache` は 7 日間アクセスがないと消えます。cron が止まっていた期間が長いと state がリセットされます（kick 回数・エスカレーション状態・達成済みの記録が初期化されます。達成済みのターゲットは再判定され、もう一度達成通知が出ます）
+- 対応エージェントは今のところ Devin のみ（`DevinAPI` プロトコルと同じ形で他のエージェントも追加できる構成にしています）
+- タグでのセッション検索は、タグで絞り込んだ一覧（最大 5 ページ）から探します。古いセッションを監視する場合は `sessionId` で固定してください
+- 自動検出はリポジトリを PR の URL から判定するので、PR をまだ作っていないセッションは `repos` の条件では見つかりません
+- 監視はアプリが起動している間だけ動きます。常に動かしたい場合は「ログイン時にアプリを開く」をオンにしてください

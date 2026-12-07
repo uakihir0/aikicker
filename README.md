@@ -1,5 +1,7 @@
 # aikicker
 
+[日本語](README.ja.md)
+
 A macOS app that watches cloud AI coding agents, wakes them up when they stall, and only bothers a human when a decision really needs one. The supported agent today is **Devin** (v3 Organization API).
 
 - Pick the sessions to watch by session ID, by tag, or by rule (title prefix and repositories). Without an explicit goal, aikicker reads the session conversation and decides whether Devin says it is done with nothing left to do.
@@ -8,7 +10,7 @@ A macOS app that watches cloud AI coding agents, wakes them up when they stall, 
 - If Devin stopped to ask something, an LLM ([OpenCode Go](https://opencode.ai/docs/go/)) decides whether a human has to answer. If not, the LLM answers and Devin continues; if so, aikicker escalates through Discord or a macOS notification.
 - Replies written by a human in the Discord thread are forwarded to Devin on the next check.
 
-The app's interface is in Japanese; screen and button names below are given with their Japanese labels.
+The app's interface is currently in Japanese.
 
 ## Install
 
@@ -55,15 +57,15 @@ Running the workflow manually builds without releasing; the zip is attached to t
 
 ## Getting started
 
-On first launch, choose **Import** (インポート) to restore an export from another Mac, or **Start fresh** (新しく作る) to begin with a `[yolo]` rule. Then enter your API keys under **Settings** (設定) and press **Start** (監視を開始) on the monitor screen.
+On first launch, choose **Import** to restore an export from another Mac, or **Start fresh** to begin with a `[yolo]` rule. Then enter your API keys under **Settings** and press **Start** on the monitor screen.
 
 | Screen | What it does |
 | --- | --- |
-| **Monitor** (モニター) | Start/stop watching, run a check now, time until the next check. One card per watched session: Devin's state, what aikicker last did, repositories, PR count, stall time. Open a card for the check results, history, and actions: check now, pause, mark done, close an escalation, reset, or send Devin a message. |
-| **Watch list** (監視対象) | Rules (ルール) that watch every session matching a condition, with a live preview of the matches, and targets (ターゲット) that watch one session given by ID or tag, each with its own goal, checks and policy. Add from **Add** (追加); delete from the editor, the context menu, or ⌫. |
-| **Settings** (設定) | API keys, Devin, LLM, Discord, default policy, check interval, launch at login. |
-| **Transfer** (移行) | Export or import everything in one file. |
-| **Activity** (アクティビティ) | The monitoring log. |
+| **Monitor** | Start/stop watching, run a check now, time until the next check. One card per watched session: Devin's state, what aikicker last did, repositories, PR count, stall time. Open a card for the check results, history, and actions: check now, pause, mark done, close an escalation, reset, or send Devin a message. |
+| **Watch list** | Rules that watch every session matching a condition, with a live preview of the matches, and targets that watch one session given by ID or tag, each with its own goal, checks and policy. Add from **Add**; delete from the editor, the context menu, or ⌫. |
+| **Settings** | API keys, Devin, LLM, Discord, default policy, check interval, launch at login. |
+| **Transfer** | Export or import everything in one file. |
+| **Activity** | The monitoring log. |
 
 - Edits are used only after **Save** (⌘S). Settings with problems can be saved, but monitoring does not run until they are fixed.
 - Closing the window keeps monitoring running from the menu bar icon.
@@ -128,8 +130,8 @@ A goal passes only when all of its checks pass.
 | **CI** | All check runs and commit statuses on the PR's head commit are green, or only the required ones. |
 | **File** | A file exists (or not) in a repository, optionally containing a string or matching a regular expression. |
 | **Command** | A shell command exits with 0. It runs in your login shell, so it has the same `PATH` as your terminal. |
-| **LLM** (LLM 判定) | The LLM judges a natural-language criterion met, using the PRs, their diffs and Devin's messages as evidence. |
-| **Completion** (完了判定) | The LLM reads the conversation and finds that Devin says the work is finished, with no remaining tasks, unmerged PRs or open questions. **This is the default when a target has no checks.** |
+| **LLM** | The LLM judges a natural-language criterion met, using the PRs, their diffs and Devin's messages as evidence. |
+| **Completion** | The LLM reads the conversation and finds that Devin says the work is finished, with no remaining tasks, unmerged PRs or open questions. **This is the default when a target has no checks.** |
 
 - The LLM checks run only after every other check passes, to save tokens.
 - The completion check is skipped while Devin is working. Its verdict is cached until new messages arrive, and when it fails, the remaining work it found is included in the kick.
@@ -149,11 +151,11 @@ The default policy is set under **Settings**; each rule and target can override 
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| Keep alive (止めない) | off | Never let the session rest (see below). |
-| Stall time (停滞とみなす時間) | 60 min | A `working` session with no activity for this long is kicked. |
-| Kick interval (起こす間隔) | 30 min | Minimum time between kicks while Devin has not answered the last one. |
-| Kick limit (起こす上限) | 5 | Kicks without progress before escalating. |
-| When the session ends (セッション終了時) | notify a human | Or start a new session (targets only), up to a limit. |
+| Keep alive | off | Never let the session rest (see below). |
+| Stall time | 60 min | A `working` session with no activity for this long is kicked. |
+| Kick interval | 30 min | Minimum time between kicks while Devin has not answered the last one. |
+| Kick limit | 5 | Kicks without progress before escalating. |
+| When the session ends | notify a human | Or start a new session (targets only), up to a limit. |
 
 ### Keep alive
 
@@ -227,4 +229,4 @@ project.yml               XcodeGen project definition
 - Devin is the only supported agent so far; others can be added behind the same `DevinAPI`-style protocol.
 - Finding a session by tag searches the newest 500 sessions with that tag; pin older sessions by ID.
 - Rules match repositories from PR URLs, so a session without PRs is not found by a repository condition.
-- Monitoring runs only while the app is running; turn on **Launch at login** (ログイン時に起動) to keep it going.
+- Monitoring runs only while the app is running; turn on **Launch at login** to keep it going.

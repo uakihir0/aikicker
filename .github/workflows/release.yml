@@ -1,0 +1,84 @@
+# Build the macOS app and publish it as a GitHub Release.
+#   - push a tag like v0.2.0  → release "v0.2.0" with aikicker-0.2.0.zip
+#   - run manually            → build only; the zip is attached to the run as an artifact
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Select Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Version
+        id: version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="0.0.0-dev.${GITHUB_RUN_NUMBER}"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Test the engine
+        working-directory: Packages/AikickerCore
+        run: swift test
+
+      - name: Build
+        run: |
+          xcodegen generate --quiet
+          xcodebuild -project Aikicker.xcodeproj -scheme Aikicker -configuration Release \
+            -derivedDataPath build/DerivedData \
+            MARKETING_VERSION="${{ steps.version.outputs.version }}" \
+            CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER}" \
+            ONLY_ACTIVE_ARCH=NO \
+            build -quiet
+
+      - name: Package
+        id: package
+        run: |
+          app=build/DerivedData/Build/Products/Release/aikicker.app
+          codesign --verify --deep --strict "$app"
+          lipo -archs "$app/Contents/MacOS/aikicker"
+          zip="aikicker-${{ steps.version.outputs.version }}.zip"
+          ditto -c -k --sequesterRsrc --keepParent "$app" "$zip"
+          shasum -a 256 "$zip" | tee "$zip.sha256"
+          echo "zip=$zip" >> "$GITHUB_OUTPUT"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aikicker-${{ steps.version.outputs.version }}
+          path: |
+            ${{ steps.package.outputs.zip }}
+            ${{ steps.package.outputs.zip }}.sha256
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            "${{ steps.package.outputs.zip }}" "${{ steps.package.outputs.zip }}.sha256" \
+            --title "aikicker ${{ steps.version.outputs.version }}" \
+            --generate-notes

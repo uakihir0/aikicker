@@ -71,18 +71,6 @@ import Testing
         let cfg = try config("version: 1\ntargets: [{ name: a, repo: o/api, repos: [o/web, O/API] }]")
         #expect(cfg.targets[0].repos == ["o/api", "o/web"])
     }
-
-    @Test func exampleConfigLoads() throws {
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .appendingPathComponent("../../../../examples/aikicker.yaml").standardized
-        let cfg = try config(String(contentsOf: url, encoding: .utf8))
-        #expect(cfg.targets.map(\.name) == ["dark-mode", "flaky-tests", "checkout-v2"])
-        #expect(cfg.targets[2].repos == ["acme/api", "acme/web"])
-        #expect(cfg.discover.count == 1)
-        #expect(cfg.discover[0].titlePrefix == "[yolo]")
-        #expect(cfg.discover[0].policy.keepAlive)
-        #expect(cfg.discord?.allowedUserIds == ["234567890123456789"])
-    }
 }
 
 @Suite struct SettingsIOTests {

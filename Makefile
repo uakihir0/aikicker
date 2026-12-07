@@ -1,74 +1,45 @@
-# aikicker commands. Run `make help` for the list.
+# aikicker (macOS app). Run `make help` for the list.
 
-INTERVAL ?= 5m
-CONFIG   ?= aikicker.yaml
-STATE    ?= .aikicker/state.json
-LOG      ?= .aikicker/watch.log
-
-CLI   := node --env-file-if-exists=.env src/cli.ts
-ARGS  := -c $(CONFIG) -s $(STATE)
-MATCH := cli.ts watch
+PROJECT  := Aikicker.xcodeproj
+SCHEME   := Aikicker
+DERIVED  := build/DerivedData
+APP      := $(DERIVED)/Build/Products/Release/aikicker.app
+CORE     := Packages/AikickerCore
 
 .DEFAULT_GOAL := help
-.PHONY: help install validate run dry-run watch start stop restart status logs test typecheck check
+.PHONY: help project build debug run install test open icon clean
 
 help: ## Show this help
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  make %-10s %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  make %-8s %s\n", $$1, $$2}'
 
-install: ## Install dependencies
-	pnpm install
+project: ## Generate the Xcode project (needs XcodeGen: brew install xcodegen)
+	@command -v xcodegen >/dev/null || { echo "XcodeGen is required: brew install xcodegen"; exit 1; }
+	xcodegen generate --quiet
 
-validate: ## Validate the config
-	$(CLI) validate $(ARGS)
+build: project ## Build the app (Release) into build/
+	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration Release -derivedDataPath $(DERIVED) build -quiet
+	@echo "built: $(APP)"
 
-run: ## Run one monitoring tick now
-	$(CLI) run $(ARGS)
+debug: project ## Build the app (Debug)
+	xcodebuild -project $(PROJECT) -scheme $(SCHEME) -configuration Debug -derivedDataPath $(DERIVED) build -quiet
 
-dry-run: ## Run one tick without messaging Devin or saving state
-	$(CLI) run --dry-run $(ARGS)
+run: build ## Build and launch the app
+	open "$(APP)"
 
-watch: ## Watch in the foreground (Ctrl-C to stop)
-	$(CLI) watch -i $(INTERVAL) $(ARGS)
+install: build ## Build and copy the app to /Applications
+	@pkill -x aikicker 2>/dev/null; sleep 1; true
+	rm -rf /Applications/aikicker.app
+	cp -R "$(APP)" /Applications/
+	@echo "installed: /Applications/aikicker.app"
 
-start: ## Start watching in the background (log: .aikicker/watch.log)
-	@if pgrep -f "$(MATCH)" >/dev/null; then \
-		echo "already running (pid $$(pgrep -f "$(MATCH)" | xargs))"; exit 0; \
-	fi; \
-	mkdir -p $(dir $(LOG)); \
-	nohup $(CLI) watch -i $(INTERVAL) $(ARGS) >> $(LOG) 2>&1 < /dev/null & \
-	sleep 1; \
-	if pgrep -f "$(MATCH)" >/dev/null; then \
-		echo "started (pid $$(pgrep -f "$(MATCH)" | xargs), every $(INTERVAL), log: $(LOG))"; \
-	else \
-		echo "failed to start; see $(LOG)"; tail -5 $(LOG); exit 1; \
-	fi
+test: ## Run the engine tests
+	cd $(CORE) && swift test
 
-stop: ## Stop the background watcher (after the current tick)
-	@if ! pgrep -f "$(MATCH)" >/dev/null; then echo "not running"; exit 0; fi; \
-	pkill -TERM -f "$(MATCH)"; \
-	for i in $$(seq 1 120); do \
-		pgrep -f "$(MATCH)" >/dev/null || { echo "stopped"; exit 0; }; \
-		sleep 1; \
-	done; \
-	echo "still running after 120s (a tick may be in progress); run 'make stop' again to force"; exit 1
+open: project ## Open the project in Xcode
+	open $(PROJECT)
 
-restart: stop start ## Restart the background watcher (after code or .env changes)
+icon: ## Regenerate the app icon images
+	swift Scripts/make-icon.swift App/Assets.xcassets/AppIcon.appiconset
 
-status: ## Show whether the watcher is running and the latest log
-	@if pgrep -f "$(MATCH)" >/dev/null; then \
-		echo "running (pid $$(pgrep -f "$(MATCH)" | xargs))"; \
-	else \
-		echo "NOT running"; \
-	fi
-	@if [ -f $(LOG) ]; then echo "--- $(LOG) (last 15 lines)"; tail -15 $(LOG); fi
-
-logs: ## Follow the watcher log
-	tail -f $(LOG)
-
-test: ## Run the tests
-	pnpm test
-
-typecheck: ## Type-check the sources
-	pnpm typecheck
-
-check: typecheck test ## Type-check and test
+clean: ## Remove build output
+	rm -rf build $(PROJECT) $(CORE)/.build

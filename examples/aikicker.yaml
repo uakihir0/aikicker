@@ -1,5 +1,5 @@
-# aikicker configuration — full reference of the available options.
-# The live configuration is ../aikicker.yaml.
+# aikicker settings — reference of every option (the top-level part of an export file).
+# Import it from the 移行 screen to try it out.
 version: 1
 
 devin:

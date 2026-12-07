@@ -34,23 +34,11 @@ defaults:
     stallMinutes: 60         # "working" with no activity this long counts as stalled
     onSessionEnded: escalate
 
-# Sessions to keep running, by session ID (Devin's API does not expose the
-# web app's "pinned" flag). No `goal`: the `session` check reads the
-# conversation and its list of remaining work goes into each kick.
-targets:
-  - name: svai
-    repo: uakihir0/svai
-    devin: { sessionId: 7a346cad221040b5bfcad76a76f37342 } # Complete the svai project
-
-  # Three sessions work on ovelo in parallel.
-  - name: ovelo1
-    repos: [uakihir0/ovelo]
-    devin: { sessionId: df64eb39b106448e8d008e85b3ca9dee } # ovelo1
-
-  - name: ovelo2
-    repos: [uakihir0/ovelo, uakihir0/apkrun]
-    devin: { sessionId: 79f87ec7a078481881bb64541e17d8e0 } # ovelo2 (formerly "Complete apkrun to Spec")
-
-  - name: ovelo3
-    repos: [uakihir0/ovelo, uakihir0/sai]
-    devin: { sessionId: 7a6c267525b045bb8c57b30ba327b0fc } # ovelo3
+# Sessions to keep running are found on every tick: any non-archived session
+# whose title starts with "[yolo]" and that works on svai or ovelo. Devin's API
+# does not return a session's repositories, so they are taken from the PRs the
+# session opened (a brand-new session is picked up after its first PR).
+# Each session becomes a target named after its title ("[yolo]ovelo1" -> ovelo1).
+discover:
+  - titlePrefix: "[yolo]"
+    repos: [uakihir0/svai, uakihir0/ovelo]
